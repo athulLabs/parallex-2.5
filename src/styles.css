@@ -951,3 +951,12 @@ html, body, #root { width:100%; max-width:100%; overflow-x:hidden; }
 .fx-preset-grid button:active{background:#38294f;border-color:#9778e8}
 .fx-preset-grid button span{font-size:10px;font-weight:700}.fx-preset-grid button small{color:#9e8acb;font:7px 'DM Mono';letter-spacing:.5px}
 @media(max-width:760px){.inspector-tabs{grid-template-columns:repeat(5,minmax(0,1fr))}.inspector-tabs button{gap:3px;font-size:8px;padding:0 2px}.inspector-tabs button svg{width:13px;height:13px}.fx-panel{padding:8px 9px 14px}.fx-filter-grid>button{min-height:59px}.fx-slider{padding:8px}.fx-active-badge{max-width:75px}}
+
+
+/* Motion Adder launch control and paint workspace */
+.motion-adder-launch{width:100%;min-height:54px;padding:8px 10px;display:flex;align-items:center;gap:10px;border:1px solid #574783;border-radius:9px;background:linear-gradient(110deg,#251d3c,#171925);color:#d4c6ff;text-align:left}
+.motion-adder-launch>span:nth-child(2){display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
+.motion-adder-launch b{font-size:11px}.motion-adder-launch small{font-size:9px;color:#9690ab}.motion-adder-launch>span:last-child{font:9px 'DM Mono';letter-spacing:.8px;color:#b8a4ff}
+ 
+/* Motion Studio additions */
+.motion-canvas-wrap canvas:first-child{max-width:100%;max-height:100%}
