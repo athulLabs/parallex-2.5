@@ -401,13 +401,13 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
           mesh!.userData.fxUniforms=shader.uniforms;
           mesh!.userData.motionUniforms=shader.uniforms;
           shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nuniform sampler2D uMotionMap; uniform sampler2D uFreezeMap; uniform float uMotionTime,uMotionStrength,uMotionSpeed,uMotionEnabled;');
-          shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nif(uMotionEnabled>0.5){vec4 motionField=texture2D(uMotionMap,uv);float frozen=texture2D(uFreezeMap,uv).r;vec2 rawDirection=(motionField.rg-vec2(.5))*2.0;rawDirection.y=-rawDirection.y;float directionLength=length(rawDirection);vec2 direction=directionLength>.08?rawDirection/directionLength:vec2(0.0,1.0);float painted=smoothstep(.025,.22,motionField.b);float wave=sin(uMotionTime*uMotionSpeed-dot(uv,direction)*12.0);float edgeFade=smoothstep(0.0,.12,uv.x)*smoothstep(0.0,.12,1.0-uv.x)*smoothstep(0.0,.12,uv.y)*smoothstep(0.0,.12,1.0-uv.y);transformed.xy+=direction*painted*(1.0-frozen)*wave*uMotionStrength*.38*edgeFade;}');
+          shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>');
 
-          shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform int uFxFilter; uniform float uFxAmount,uFxBrightness,uFxContrast,uFxSaturation,uFxWarmth,uFxGlow,uFxBlur,uFxGrain,uFxVignette,uFxGlitch,uFxRgb;');
+          shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uMotionMap; uniform sampler2D uFreezeMap; uniform float uMotionTime,uMotionStrength,uMotionSpeed,uMotionEnabled; uniform int uFxFilter; uniform float uFxAmount,uFxBrightness,uFxContrast,uFxSaturation,uFxWarmth,uFxGlow,uFxBlur,uFxGrain,uFxVignette,uFxGlitch,uFxRgb;');
           shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
 #include <map_fragment>
 #ifdef USE_MAP
-  vec2 fxUv=vMapUv;
+  vec2 fxUv=vMapUv;\n  if(uMotionEnabled>0.5){vec4 mf=texture2D(uMotionMap,vMapUv);float frozen=texture2D(uFreezeMap,vMapUv).r;vec2 dir=(mf.rg-vec2(.5))*2.0;dir.y=-dir.y;float dl=length(dir);dir=dl>.08?dir/dl:vec2(0.0,1.0);float mask=smoothstep(.025,.22,mf.b)*(1.0-smoothstep(.08,.85,frozen));float travel=fract(uMotionTime*uMotionSpeed*.22);fxUv-=dir*mask*travel*clamp(uMotionStrength,0.0,1.5)*.085;}
   if(uFxGlitch>0.001) fxUv.x+=sin(gl_FragCoord.y*.11)*uFxGlitch*.018;
   vec4 fxSample=texture2D(map,fxUv);
   if(uFxBlur>0.001){vec2 px=vec2(uFxBlur*.006);fxSample=(fxSample+texture2D(map,fxUv+vec2(px.x,0.0))+texture2D(map,fxUv-vec2(px.x,0.0))+texture2D(map,fxUv+vec2(0.0,px.y))+texture2D(map,fxUv-vec2(0.0,px.y)))/5.0;}
