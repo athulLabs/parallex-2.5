@@ -1,35 +1,81 @@
 import {useEffect,useRef,useState} from 'react';
+import type {PointerEvent as ReactPointerEvent} from 'react';
 import {ArrowUpRight,Eraser,Lock,RotateCcw,Undo2,X,Check,Play,Pause,ZoomIn,ZoomOut,Maximize2} from 'lucide-react';
+
 type Props={src:string;name:string;initialMotion?:string;initialFreeze?:string;initialSpeed?:number;initialStrength?:number;onApply:(motionMap:string,freezeMap:string,speed:number,strength:number)=>void;onClose:()=>void};
-type Snap={m:ImageData;f:ImageData};
+type Snapshot={motion:string;freeze:string};
+type Tool='motion'|'freeze'|'erase';
+
 export default function MotionStudio({src,name,initialMotion,initialFreeze,initialSpeed=1,initialStrength=.65,onApply,onClose}:Props){
- const imageRef=useRef<HTMLImageElement|null>(null),previewRef=useRef<HTMLCanvasElement>(null),paintRef=useRef<HTMLCanvasElement>(null),motionRef=useRef<HTMLCanvasElement>(null),freezeRef=useRef<HTMLCanvasElement>(null),drawing=useRef(false),last=useRef<{x:number;y:number}|null>(null),history=useRef<Snap[]>([]),raf=useRef(0);
- const [ready,setReady]=useState(false),[tool,setTool]=useState<'motion'|'freeze'|'erase'>('motion'),[brush,setBrush]=useState(34),[speed,setSpeed]=useState(initialSpeed),[strength,setStrength]=useState(initialStrength),[playing,setPlaying]=useState(false),[zoom,setZoom]=useState(1),[undoCount,setUndoCount]=useState(0),[editVersion,setEditVersion]=useState(0);
- useEffect(()=>{let dead=false;const im=new Image();im.onload=()=>{if(dead)return;imageRef.current=im;const w=im.naturalWidth,h=im.naturalHeight;[previewRef.current,paintRef.current,motionRef.current,freezeRef.current].forEach(c=>{if(c){c.width=w;c.height=h;}});previewRef.current!.getContext('2d')!.drawImage(im,0,0,w,h);const load=(url:string|undefined,c:HTMLCanvasElement|null)=>{if(!url||!c)return;const m=new Image();m.onload=()=>{c.getContext('2d')!.drawImage(m,0,0,w,h);setEditVersion(v=>v+1);};m.src=url;};load(initialMotion,motionRef.current);load(initialFreeze,freezeRef.current);setReady(true);};im.onerror=()=>setReady(false);im.src=src;return()=>{dead=true;cancelAnimationFrame(raf.current);};},[src]);
- const render=()=>{const image=imageRef.current,canvas=previewRef.current,m=motionRef.current,f=freezeRef.current;if(!image||!canvas||!m||!f)return;const w=canvas.width,h=canvas.height;const base=document.createElement('canvas');base.width=w;base.height=h;const bctx=base.getContext('2d',{willReadFrequently:true})!;bctx.drawImage(image,0,0);const srcData=bctx.getImageData(0,0,w,h),md=m.getContext('2d',{willReadFrequently:true})!.getImageData(0,0,w,h).data,fd=f.getContext('2d',{willReadFrequently:true})!.getImageData(0,0,w,h).data,out=new ImageData(w,h),t=performance.now()/1000;
- const scale=Math.min(1,1000000/(w*h));const sw=Math.max(1,Math.floor(w*scale)),sh=Math.max(1,Math.floor(h*scale));const small=document.createElement('canvas');small.width=sw;small.height=sh;const sx=small.getContext('2d',{willReadFrequently:true})!;sx.drawImage(image,0,0,sw,sh);const sm=sx.getImageData(0,0,sw,sh),result=new ImageData(sw,sh);
- for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){const i=(y*sw+x)*4,mi=(Math.floor(y/sh*h)*w+Math.floor(x/sw*w))*4,dx=md[mi]/127.5-1,dy=md[mi+1]/127.5-1,paint=md[mi+2]/255,locked=fd[mi+3]/255;const wave=Math.sin(t*speed+(x/sw*dx+y/sh*dy)*12),shift=paint*(1-locked)*wave*strength*24*scale;const px=Math.max(0,Math.min(sw-1,Math.round(x-dx*shift))),py=Math.max(0,Math.min(sh-1,Math.round(y-dy*shift))),pi=(py*sw+px)*4;result.data[i]=sm.data[pi];result.data[i+1]=sm.data[pi+1];result.data[i+2]=sm.data[pi+2];result.data[i+3]=sm.data[pi+3];}
- sx.putImageData(result,0,0);const ctx=canvas.getContext('2d')!;ctx.clearRect(0,0,w,h);ctx.drawImage(small,0,0,w,h);};
- useEffect(()=>{if(!ready)return;let alive=true;const loop=()=>{if(!alive)return;render();if(playing)raf.current=requestAnimationFrame(loop);};cancelAnimationFrame(raf.current);if(playing)raf.current=requestAnimationFrame(loop);else{const c=previewRef.current;if(c&&imageRef.current)c.getContext('2d')!.drawImage(imageRef.current,0,0,c.width,c.height);}return()=>{alive=false;cancelAnimationFrame(raf.current);};},[ready,playing,speed,strength,editVersion]);
- const redrawPaint=()=>{const c=paintRef.current,m=motionRef.current,f=freezeRef.current;if(!c||!m||!f)return;const ctx=c.getContext('2d')!;ctx.clearRect(0,0,c.width,c.height);if(tool==='motion'){ctx.globalAlpha=.55;ctx.drawImage(m,0,0);ctx.globalAlpha=1;}else if(tool==='freeze'){ctx.globalAlpha=.35;ctx.drawImage(f,0,0);ctx.globalAlpha=1;}};
- useEffect(()=>{if(ready)redrawPaint();},[ready,tool,editVersion]);
- const coords=(e:React.PointerEvent<HTMLCanvasElement>)=>{const c=paintRef.current!,r=c.getBoundingClientRect();return{x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height};};
- const save=()=>{const m=motionRef.current!,f=freezeRef.current!;history.current=[...history.current.slice(-19),{m:m.getContext('2d')!.getImageData(0,0,m.width,m.height),f:f.getContext('2d')!.getImageData(0,0,f.width,f.height)}];setUndoCount(history.current.length);};
- const stamp=(x:number,y:number,dx:number,dy:number)=>{const m=motionRef.current!,f=freezeRef.current!,overlay=paintRef.current!,radius=brush*m.width/overlay.getBoundingClientRect().width/2;const target=tool==='freeze'?f:m,ctx=target.getContext('2d')!;if(tool==='erase'){[m,f].forEach(c=>{const q=c.getContext('2d')!;q.save();q.globalCompositeOperation='destination-out';q.beginPath();q.arc(x,y,radius,0,Math.PI*2);q.fill();q.restore();});}else{ctx.fillStyle=tool==='freeze'?'rgba(255,255,255,1)':`rgba(${Math.round((dx*.5+.5)*255)},${Math.round((dy*.5+.5)*255)},255,1)`;ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();}redrawPaint();};
- const down=(e:React.PointerEvent<HTMLCanvasElement>)=>{if(!ready)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);save();drawing.current=true;last.current=coords(e);stamp(last.current.x,last.current.y,0,-1);};
- const move=(e:React.PointerEvent<HTMLCanvasElement>)=>{if(!drawing.current)return;e.preventDefault();const p=coords(e),a=last.current??p,dx=p.x-a.x,dy=p.y-a.y,len=Math.hypot(dx,dy),n=Math.max(1,Math.ceil(len/Math.max(2,brush*.12)));for(let i=1;i<=n;i++){const t=i/n;stamp(a.x+dx*t,a.y+dy*t,len?dx/len:0,len?dy/len:-1);}last.current=p;};
- const end=()=>{drawing.current=false;last.current=null;setEditVersion(v=>v+1);};
- const undo=()=>{const s=history.current.pop();if(!s)return;motionRef.current!.getContext('2d')!.putImageData(s.m,0,0);freezeRef.current!.getContext('2d')!.putImageData(s.f,0,0);setUndoCount(history.current.length);setEditVersion(v=>v+1);};
- const clear=()=>{save();[motionRef.current,freezeRef.current].forEach(c=>c?.getContext('2d')?.clearRect(0,0,c.width,c.height));setEditVersion(v=>v+1);};
- const apply=()=>{onApply(motionRef.current!.toDataURL('image/png'),freezeRef.current!.toDataURL('image/png'),speed,strength);};
- return <div className="mask-overlay motion-overlay" role="dialog" aria-modal="true" aria-label="Motion Adder"><section className="mask-dialog motion-dialog">
- <header className="mask-header"><div><span className="eyebrow">PARALLAX · LAYER MOTION</span><strong>Motion Adder <small>{name}</small></strong></div><button type="button" className="mask-close" onClick={onClose} aria-label="Close"><X size={19}/></button></header>
- <p className="motion-intro">Paint a direction on the image. Zoom in for details. Preview to see the painted areas move.</p>
- <div className="motion-zoom-row"><button type="button" onClick={()=>setZoom(z=>Math.max(1,z-.25))}><ZoomOut size={16}/></button><span>{Math.round(zoom*100)}%</span><button type="button" onClick={()=>setZoom(z=>Math.min(3,z+.25))}><ZoomIn size={16}/></button><button type="button" onClick={()=>setZoom(1)}><Maximize2 size={15}/> Fit</button></div>
- <div className="motion-canvas-wrap"><div className="motion-canvas-stack" style={{width:`${zoom*100}%`}}>{!ready&&<span className="mask-loading">Preparing layer…</span>}<canvas ref={previewRef}/><canvas ref={paintRef} className="motion-paint-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}/></div></div>
- <div className="motion-tool-row"><button type="button" className={tool==='motion'?'active':''} onClick={()=>setTool('motion')}><ArrowUpRight size={16}/> Motion</button><button type="button" className={tool==='freeze'?'active':''} onClick={()=>setTool('freeze')}><Lock size={15}/> Freeze</button><button type="button" className={tool==='erase'?'active':''} onClick={()=>setTool('erase')}><Eraser size={15}/> Erase</button><button type="button" onClick={undo} disabled={!undoCount}><Undo2 size={15}/> Undo</button><button type="button" onClick={clear}><RotateCcw size={15}/> Clear</button></div>
- <label className="motion-slider">Brush size <b>{brush}px</b><input type="range" min="8" max="110" step="2" value={brush} onChange={e=>setBrush(+e.target.value)}/></label>
- <div className="motion-slider-grid"><label className="motion-slider">Speed <b>{speed.toFixed(1)}×</b><input type="range" min=".2" max="3" step=".1" value={speed} onChange={e=>setSpeed(+e.target.value)}/></label><label className="motion-slider">Strength <b>{Math.round(strength*100)}%</b><input type="range" min=".05" max="1.5" step=".05" value={strength} onChange={e=>setStrength(+e.target.value)}/></label></div>
- <footer className="mask-footer"><button type="button" className="motion-preview-btn" onClick={()=>setPlaying(v=>!v)}>{playing?<Pause size={15}/>:<Play size={15}/>} {playing?'Stop preview':'Preview motion'}</button><button type="button" className="mask-apply" disabled={!ready} onClick={apply}><Check size={16}/> Apply motion</button></footer>
+ const imageRef=useRef<HTMLImageElement|null>(null);
+ const motionRef=useRef<HTMLCanvasElement|null>(null);
+ const freezeRef=useRef<HTMLCanvasElement|null>(null);
+ const overlayRef=useRef<HTMLCanvasElement|null>(null);
+ const previewRef=useRef<HTMLCanvasElement|null>(null);
+ const drawing=useRef(false),last=useRef<{x:number;y:number}|null>(null),history=useRef<Snapshot[]>([]),raf=useRef(0),lastFrame=useRef(0);
+ const [ready,setReady]=useState(false),[tool,setTool]=useState<Tool>('motion'),[brush,setBrush]=useState(36),[speed,setSpeed]=useState(initialSpeed),[strength,setStrength]=useState(initialStrength),[playing,setPlaying]=useState(false),[zoom,setZoom]=useState(1),[undoCount,setUndoCount]=useState(0),[hint,setHint]=useState('Drag across the image to paint a direction.');
+ useEffect(()=>{
+  let cancelled=false;setReady(false);setPlaying(false);
+  const image=new Image();image.onload=()=>{
+   if(cancelled)return;imageRef.current=image;
+   const w=image.naturalWidth,h=image.naturalHeight;
+   [motionRef.current,freezeRef.current,overlayRef.current,previewRef.current].forEach(c=>{if(c){c.width=w;c.height=h;}});
+   const load=(url:string|undefined,target:HTMLCanvasElement|null)=>{if(!url||!target)return;const map=new Image();map.onload=()=>{if(!cancelled)target.getContext('2d')?.drawImage(map,0,0,w,h);};map.src=url;};
+   load(initialMotion,motionRef.current);load(initialFreeze,freezeRef.current);
+   setReady(true);
+  };image.onerror=()=>setHint('Could not load this layer image.');image.src=src;
+  return()=>{cancelled=true;cancelAnimationFrame(raf.current);};
+ },[src,initialMotion,initialFreeze]);
+ const dims=()=>({w:motionRef.current?.width??0,h:motionRef.current?.height??0});
+ const drawOverlay=()=>{
+  const out=overlayRef.current,m=motionRef.current,f=freezeRef.current;if(!out||!m||!f)return;
+  const ctx=out.getContext('2d');if(!ctx)return;ctx.clearRect(0,0,out.width,out.height);
+  if(tool==='motion'){ctx.globalAlpha=.58;ctx.drawImage(m,0,0);ctx.globalAlpha=1;}
+  if(tool==='freeze'){ctx.globalAlpha=.42;ctx.drawImage(f,0,0);ctx.globalAlpha=1;}
+ };
+ const save=()=>{const m=motionRef.current,f=freezeRef.current;if(!m||!f)return;history.current=[...history.current.slice(-19),{motion:m.toDataURL('image/png'),freeze:f.toDataURL('image/png')}];setUndoCount(history.current.length);};
+ const position=(e:ReactPointerEvent<HTMLCanvasElement>)=>{const c=overlayRef.current!,r=c.getBoundingClientRect();return{x:Math.max(0,Math.min(c.width,(e.clientX-r.left)*c.width/r.width)),y:Math.max(0,Math.min(c.height,(e.clientY-r.top)*c.height/r.height))};};
+ const stamp=(x:number,y:number,dx:number,dy:number)=>{
+  const m=motionRef.current!,f=freezeRef.current!,o=overlayRef.current!,radius=Math.max(2,brush*m.width/Math.max(1,o.getBoundingClientRect().width)/2);
+  if(tool==='erase'){[m,f].forEach(c=>{const q=c.getContext('2d')!;q.save();q.globalCompositeOperation='destination-out';q.beginPath();q.arc(x,y,radius,0,Math.PI*2);q.fill();q.restore();});}
+  else if(tool==='freeze'){const q=f.getContext('2d')!;q.fillStyle='rgba(255,255,255,1)';q.beginPath();q.arc(x,y,radius,0,Math.PI*2);q.fill();}
+  else{const q=m.getContext('2d')!;q.fillStyle='rgb('+Math.round((dx*.5+.5)*255)+','+Math.round((dy*.5+.5)*255)+',255)';q.beginPath();q.arc(x,y,radius,0,Math.PI*2);q.fill();}
+  drawOverlay();
+ };
+ const down=(e:ReactPointerEvent<HTMLCanvasElement>)=>{if(!ready)return;e.preventDefault();e.stopPropagation();try{e.currentTarget.setPointerCapture(e.pointerId);}catch{}save();drawing.current=true;last.current=position(e);stamp(last.current.x,last.current.y,0,-1);};
+ const move=(e:ReactPointerEvent<HTMLCanvasElement>)=>{if(!drawing.current)return;e.preventDefault();const p=position(e),a=last.current??p,dx=p.x-a.x,dy=p.y-a.y,len=Math.hypot(dx,dy),steps=Math.max(1,Math.ceil(len/Math.max(2,brush*.12)));for(let i=1;i<=steps;i++){const t=i/steps;stamp(a.x+dx*t,a.y+dy*t,len?dx/len:0,len?dy/len:-1);}last.current=p;};
+ const end=(e?:ReactPointerEvent<HTMLCanvasElement>)=>{if(!drawing.current)return;drawing.current=false;last.current=null;if(e){try{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}catch{}}setHint('Stroke saved. Paint another direction or preview.');};
+ const undo=()=>{const s=history.current.pop();if(!s)return;const restore=(url:string,c:HTMLCanvasElement|null)=>{if(!c)return;const im=new Image();im.onload=()=>c.getContext('2d')?.drawImage(im,0,0,c.width,c.height);im.src=url;};restore(s.motion,motionRef.current);restore(s.freeze,freezeRef.current);setUndoCount(history.current.length);drawOverlay();};
+ const clear=()=>{if(!ready)return;save();[motionRef.current,freezeRef.current].forEach(c=>c?.getContext('2d')?.clearRect(0,0,c.width,c.height));drawOverlay();setHint('Paint maps cleared.');};
+ const renderFrame=(time:number)=>{
+  const image=imageRef.current,m=motionRef.current,f=freezeRef.current,out=previewRef.current;if(!image||!m||!f||!out)return;
+  const w=image.naturalWidth,h=image.naturalHeight,scale=Math.min(1,Math.sqrt(360000/(w*h))),sw=Math.max(1,Math.round(w*scale)),sh=Math.max(1,Math.round(h*scale));
+  const src=document.createElement('canvas');src.width=sw;src.height=sh;const sc=src.getContext('2d',{willReadFrequently:true})!;sc.drawImage(image,0,0,sw,sh);
+  const base=sc.getImageData(0,0,sw,sh),mc=document.createElement('canvas');mc.width=sw;mc.height=sh;const mx=mc.getContext('2d',{willReadFrequently:true})!;mx.drawImage(m,0,0,sw,sh);const map=mx.getImageData(0,0,sw,sh).data;
+  const fc=document.createElement('canvas');fc.width=sw;fc.height=sh;const fx=fc.getContext('2d',{willReadFrequently:true})!;fx.drawImage(f,0,0,sw,sh);const frozen=fx.getImageData(0,0,sw,sh).data;
+  const result=new ImageData(sw,sh),t=time/1000,amp=strength*18*scale;
+  for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){const i=(y*sw+x)*4,paint=map[i+2]/255,locked=frozen[i+3]/255,dx=map[i]/127.5-1,dy=map[i+1]/127.5-1,wave=Math.sin(t*speed+(x/sw*dx+y/sh*dy)*10),shift=paint*(1-locked)*wave*amp,px=Math.max(0,Math.min(sw-1,Math.round(x-dx*shift))),py=Math.max(0,Math.min(sh-1,Math.round(y-dy*shift))),p=(py*sw+px)*4;result.data[i]=base.data[p];result.data[i+1]=base.data[p+1];result.data[i+2]=base.data[p+2];result.data[i+3]=base.data[p+3];}
+  sc.putImageData(result,0,0);const ctx=out.getContext('2d');if(ctx){ctx.clearRect(0,0,w,h);ctx.drawImage(src,0,0,w,h);}
+ };
+ useEffect(()=>{if(!ready||!playing)return;let active=true;const tick=(time:number)=>{if(!active)return;if(time-lastFrame.current>45){renderFrame(time);lastFrame.current=time;}raf.current=requestAnimationFrame(tick);};raf.current=requestAnimationFrame(tick);return()=>{active=false;cancelAnimationFrame(raf.current);};},[ready,playing,speed,strength]);
+ useEffect(()=>{drawOverlay();},[ready,tool]);
+ const apply=()=>{if(!ready)return;onApply(motionRef.current!.toDataURL('image/png'),freezeRef.current!.toDataURL('image/png'),speed,strength);};
+ const togglePreview=()=>{if(playing){setPlaying(false);setHint('Preview stopped. Your painted maps are preserved.');}else{setPlaying(true);setHint('Preview is running. Stop it to continue painting.');}};
+ return <div className="mask-overlay motion-overlay" role="dialog" aria-modal="true" aria-label="Motion Adder"><section className="mask-dialog motion-dialog motion-rebuild">
+  <header className="mask-header"><div><span className="eyebrow">PARALLAX · LAYER MOTION</span><strong>Motion Adder <small>{name}</small></strong></div><button type="button" className="mask-close" onClick={onClose} aria-label="Close"><X size={19}/></button></header>
+  <div className="motion-status">{hint}</div>
+  <div className="motion-zoom-row"><button type="button" aria-label="Zoom out" onClick={()=>setZoom(z=>Math.max(.5,z-.25))}><ZoomOut size={16}/></button><span>{Math.round(zoom*100)}%</span><button type="button" aria-label="Zoom in" onClick={()=>setZoom(z=>Math.min(4,z+.25))}><ZoomIn size={16}/></button><button type="button" onClick={()=>setZoom(1)}><Maximize2 size={15}/> Fit</button></div>
+  <div className="motion-canvas-wrap"><div className="motion-canvas-stack" style={{width:(zoom*100)+'%'}}>
+   {!ready&&<div className="motion-loading">Loading original image…</div>}
+   <img className="motion-source-image" src={src} draggable={false} alt="Layer being edited"/>
+   <canvas ref={previewRef} className="motion-preview-canvas"/>
+   <canvas ref={overlayRef} className="motion-overlay-canvas"/>
+   <canvas ref={motionRef} className="motion-hidden-map"/><canvas ref={freezeRef} className="motion-hidden-map"/>
+   <canvas className="motion-input-canvas" ref={undefined} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={()=>{drawing.current=false;last.current=null;}}/>
+  </div></div>
+  <div className="motion-tool-row"><button type="button" className={tool==='motion'?'active':''} onClick={()=>{setPlaying(false);setTool('motion');setHint('Drag across the image. The stroke direction controls movement.');}}><ArrowUpRight size={16}/> Motion</button><button type="button" className={tool==='freeze'?'active':''} onClick={()=>{setPlaying(false);setTool('freeze');setHint('Paint areas that should remain still.');}}><Lock size={15}/> Freeze</button><button type="button" className={tool==='erase'?'active':''} onClick={()=>{setPlaying(false);setTool('erase');setHint('Drag to erase motion and freeze maps.');}}><Eraser size={15}/> Erase</button><button type="button" onClick={undo} disabled={!undoCount}><Undo2 size={15}/> Undo</button><button type="button" onClick={clear} disabled={!ready}><RotateCcw size={15}/> Clear</button></div>
+  <label className="motion-slider">Brush size <b>{brush}px</b><input type="range" min="8" max="110" step="2" value={brush} onChange={e=>setBrush(+e.target.value)}/></label>
+  <div className="motion-slider-grid"><label className="motion-slider">Speed <b>{speed.toFixed(1)}×</b><input type="range" min=".2" max="3" step=".1" value={speed} onChange={e=>setSpeed(+e.target.value)}/></label><label className="motion-slider">Strength <b>{Math.round(strength*100)}%</b><input type="range" min=".05" max="1.5" step=".05" value={strength} onChange={e=>setStrength(+e.target.value)}/></label></div>
+  <footer className="mask-footer"><button type="button" className="motion-preview-btn" onClick={togglePreview} disabled={!ready}>{playing?<Pause size={15}/>:<Play size={15}/>} {playing?'Stop preview':'Preview motion'}</button><button type="button" className="mask-apply" disabled={!ready} onClick={apply}><Check size={16}/> Apply motion</button></footer>
  </section></div>;
 }
