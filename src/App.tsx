@@ -33,7 +33,7 @@ const renderTextArtwork = (text:string,font:string,size:number,color:string,bold
   ctx.font=`${italic?'italic ':''}${bold?'700 ':'400 '}${size*2}px "${font}"`;
   ctx.lineJoin='round'; ctx.lineWidth=strokeWidth*2;
   const x=align==='left'?70:align==='right'?1530:800;
-  const lines=text.split('\\n').slice(0,4), lineHeight=size*2.25;
+  const lines=text.split('\n').slice(0,4), lineHeight=size*2.25;
   const startY=300-((lines.length-1)*lineHeight)/2;
   lines.forEach((line,index)=>{if(stroke&&strokeWidth>0){ctx.strokeStyle=stroke;ctx.strokeText(line,x,startY+index*lineHeight,1460);}ctx.fillStyle=color;ctx.fillText(line,x,startY+index*lineHeight,1460);});
   return canvas.toDataURL('image/png');
@@ -288,6 +288,27 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       layersRef.current.forEach(layer => {
         const mesh = meshes.current.get(layer.id);
         if (!mesh) return;
+        const motionUniforms=mesh.userData.motionUniforms;
+        if(motionUniforms){
+          motionUniforms.uMotionEnabled.value=layer.motionMap?1:0;
+          motionUniforms.uMotionStrength.value=layer.motionStrength??.65;
+          motionUniforms.uMotionSpeed.value=layer.motionFieldSpeed??1;
+          motionUniforms.uMotionTime.value=time;
+          const loadMotionTexture=(key:'motionMap'|'freezeMap',uniform:'uMotionMap'|'uFreezeMap')=>{
+            const source=layer[key]||'';
+            if(mesh.userData[key+'Source']===source)return;
+            mesh.userData[key+'Source']=source;
+            const previous=mesh.userData[key+'Texture'] as THREE.Texture|undefined;
+            if(previous)previous.dispose();
+            if(!source){motionUniforms[uniform].value=uniform==='uMotionMap'?new THREE.DataTexture(new Uint8Array([128,128,0,0]),1,1,THREE.RGBAFormat):new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1,THREE.RGBAFormat);motionUniforms[uniform].value.needsUpdate=true;return;}
+            new THREE.TextureLoader().load(source,texture=>{
+              texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;texture.generateMipmaps=false;texture.colorSpace=THREE.NoColorSpace;
+              mesh.userData[key+'Texture']=texture;
+              const active=mesh.userData.motionUniforms;if(active)active[uniform].value=texture;
+            });
+          };
+          loadMotionTexture('motionMap','uMotionMap');loadMotionTexture('freezeMap','uFreezeMap');
+        }
         const isPlaying = playingRef.current;
         const speed = Math.max(0.05, layer.motionSpeed ?? 1);
         const phase = (parseInt(layer.id.slice(0, 5), 36) || 0) * 0.0007;
@@ -379,8 +400,8 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
           Object.assign(shader.uniforms,{uFxFilter:{value:0},uFxAmount:{value:1},uFxBrightness:{value:1},uFxContrast:{value:1},uFxSaturation:{value:1},uFxWarmth:{value:0},uFxGlow:{value:0},uFxBlur:{value:0},uFxGrain:{value:0},uFxVignette:{value:0},uFxGlitch:{value:0},uFxRgb:{value:0},uMotionMap:{value:new THREE.DataTexture(new Uint8Array([128,128,0,0]),1,1,THREE.RGBAFormat)},uFreezeMap:{value:new THREE.DataTexture(new Uint8Array([0,0,0,0]),1,1,THREE.RGBAFormat)},uMotionTime:{value:0},uMotionStrength:{value:0},uMotionSpeed:{value:1},uMotionEnabled:{value:0}});
           mesh!.userData.fxUniforms=shader.uniforms;
           mesh!.userData.motionUniforms=shader.uniforms;
-          shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\\nuniform sampler2D uMotionMap; uniform sampler2D uFreezeMap; uniform float uMotionTime,uMotionStrength,uMotionSpeed,uMotionEnabled;');
-          shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\\nif(uMotionEnabled>0.5){vec4 motionField=texture2D(uMotionMap,uv);float frozen=texture2D(uFreezeMap,uv).r;vec2 direction=normalize((motionField.rg-vec2(.5))*2.0+vec2(.0001));float wave=sin(uMotionTime*uMotionSpeed+dot(uv,direction)*9.0);transformed.xy+=direction*motionField.b*(1.0-frozen)*wave*uMotionStrength*.22;}');
+          shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nuniform sampler2D uMotionMap; uniform sampler2D uFreezeMap; uniform float uMotionTime,uMotionStrength,uMotionSpeed,uMotionEnabled;');
+          shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nif(uMotionEnabled>0.5){vec4 motionField=texture2D(uMotionMap,uv);float frozen=texture2D(uFreezeMap,uv).r;vec2 direction=normalize((motionField.rg-vec2(.5))*2.0+vec2(.0001));float wave=sin(uMotionTime*uMotionSpeed+dot(uv,direction)*9.0);transformed.xy+=direction*motionField.b*(1.0-frozen)*wave*uMotionStrength*.22;}');
 
           shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform int uFxFilter; uniform float uFxAmount,uFxBrightness,uFxContrast,uFxSaturation,uFxWarmth,uFxGlow,uFxBlur,uFxGrain,uFxVignette,uFxGlitch,uFxRgb;');
           shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
@@ -469,28 +490,6 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       // Mesh transforms are written only by the RAF render loop above. Keep this
       // React effect responsible for geometry, texture and material synchronization.
       const fx={...DEFAULT_LAYER_FX,...(layer.fx||{})},uniforms=mesh.userData.fxUniforms;
-      const motionUniforms=mesh.userData.motionUniforms;
-      if(motionUniforms){
-        motionUniforms.uMotionEnabled.value=layer.motionMap?1:0;
-        motionUniforms.uMotionStrength.value=layer.motionStrength??.65;
-        motionUniforms.uMotionSpeed.value=layer.motionFieldSpeed??1;
-        const loadMotionTexture=(key:'motionMap'|'freezeMap',uniform:'uMotionMap'|'uFreezeMap')=>{
-          const source=layer[key]||'';
-          if(mesh!.userData[key+'Source']===source)return;
-          mesh!.userData[key+'Source']=source;
-          const previous=mesh!.userData[key+'Texture'] as THREE.Texture|undefined;
-          if(previous)previous.dispose();
-          if(!source){motionUniforms[uniform].value=null;return;}
-          new THREE.TextureLoader().load(source,texture=>{
-            texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;
-            texture.generateMipmaps=false;texture.colorSpace=THREE.NoColorSpace;
-            mesh!.userData[key+'Texture']=texture;
-            const active=mesh!.userData.motionUniforms;
-            if(active)active[uniform].value=texture;
-          });
-        };
-        loadMotionTexture('motionMap','uMotionMap');loadMotionTexture('freezeMap','uFreezeMap');
-      }
 
       if(uniforms){
         const ids:Record<string,number>={none:0,cinematic:1,vintage:2,monochrome:3,warm:4,cool:5,teal:6,faded:7,dreamy:8};
