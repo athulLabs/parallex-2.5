@@ -1017,3 +1017,28 @@ html, body, #root { width:100%; max-width:100%; overflow-x:hidden; }
  .motion-dialog .mask-footer{display:flex;gap:8px}
  .motion-dialog .mask-footer button{flex:1;min-width:0}
 }
+
+
+/* Motion Adder rebuild: reliable touch surface, original-resolution editing */
+.motion-rebuild{display:flex!important;flex-direction:column;min-height:0;gap:8px!important}
+.motion-rebuild .motion-status{font-size:11px;color:#bdb8d0;min-height:18px;line-height:1.4}
+.motion-rebuild .motion-canvas-wrap{position:relative!important;flex:1 1 auto!important;min-height:160px!important;max-height:none!important;overflow:auto!important;display:block!important;background:#080a12;touch-action:pan-x pan-y!important;overscroll-behavior:contain}
+.motion-rebuild .motion-canvas-stack{position:relative!important;display:block!important;max-width:none!important;min-width:100%;margin:0 auto;line-height:0;flex-shrink:0}
+.motion-rebuild .motion-source-image,.motion-rebuild .motion-preview-canvas,.motion-rebuild .motion-overlay-canvas,.motion-rebuild .motion-input-canvas{position:absolute;inset:0;display:block;width:100%;height:100%;max-width:none;object-fit:fill}
+.motion-rebuild .motion-source-image{position:relative;height:auto;pointer-events:none;user-select:none;-webkit-user-drag:none}
+.motion-rebuild .motion-preview-canvas{pointer-events:none}
+.motion-rebuild .motion-overlay-canvas{pointer-events:none}
+.motion-rebuild .motion-input-canvas{z-index:5;touch-action:none!important;cursor:crosshair;pointer-events:auto;background:transparent}
+.motion-rebuild .motion-hidden-map{display:none!important}
+.motion-rebuild .motion-loading{position:absolute;inset:0;z-index:8;display:grid;place-items:center;color:#c7c2d6;font-size:12px;background:#080a12}
+.motion-rebuild .motion-tool-row{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;flex-shrink:0}
+.motion-rebuild .motion-tool-row button{min-width:0;justify-content:center;padding:0 4px;font-size:10px;touch-action:manipulation}
+.motion-rebuild .motion-slider,.motion-rebuild .motion-slider-grid{flex-shrink:0}
+.motion-rebuild .mask-footer{display:flex;gap:8px;flex-shrink:0}
+.motion-rebuild .mask-footer button{flex:1;min-width:0;justify-content:center;touch-action:manipulation}
+@media(max-width:600px){
+ .motion-rebuild{height:96dvh!important;max-height:96dvh!important;width:calc(100vw - 14px)!important;padding:10px!important}
+ .motion-rebuild .motion-canvas-wrap{min-height:180px!important}
+ .motion-rebuild .motion-tool-row{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+ .motion-rebuild .motion-tool-row button{font-size:9px;gap:3px}
+}
