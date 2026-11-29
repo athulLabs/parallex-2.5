@@ -9,7 +9,32 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
  const [tool,setTool]=useState<'motion'|'freeze'|'erase'>('motion'),[brush,setBrush]=useState(34),[speed,setSpeed]=useState(initialSpeed),[strength,setStrength]=useState(initialStrength),[ready,setReady]=useState(false),[playing,setPlaying]=useState(true),[historyCount,setHistoryCount]=useState(0);
  const [tick,setTick]=useState(0);
  useEffect(()=>{const image=new Image();image.onload=()=>{sourceRef.current=image;const w=Math.min(1200,image.naturalWidth),h=Math.max(1,Math.round(image.naturalHeight*w/image.naturalWidth));[viewRef.current,motionRef.current,freezeRef.current].forEach(c=>{if(c){c.width=w;c.height=h;}});const m=motionRef.current!,f=freezeRef.current!;m.getContext('2d')!.clearRect(0,0,w,h);f.getContext('2d')!.clearRect(0,0,w,h);if(initialMotion){const im=new Image();im.onload=()=>m.getContext('2d')!.drawImage(im,0,0,w,h);im.src=initialMotion;}if(initialFreeze){const im=new Image();im.onload=()=>f.getContext('2d')!.drawImage(im,0,0,w,h);im.src=initialFreeze;}setReady(true);};image.src=src;},[src]);
- useEffect(()=>{if(!ready)return;const canvas=viewRef.current!,ctx=canvas.getContext('2d')!;let raf=0;const draw=()=>{ctx.clearRect(0,0,canvas.width,canvas.height);if(sourceRef.current)ctx.drawImage(sourceRef.current,0,0,canvas.width,canvas.height);const freeze=freezeRef.current!.getContext('2d')!.getImageData(0,0,canvas.width,canvas.height);const overlay=document.createElement('canvas');overlay.width=canvas.width;overlay.height=canvas.height;const oc=overlay.getContext('2d')!;oc.putImageData(freeze,0,0);oc.globalAlpha=.25;oc.fillStyle='#52d6a3';oc.globalCompositeOperation='source-in';oc.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(overlay,0,0);const motion=motionRef.current!.getContext('2d')!.getImageData(0,0,canvas.width,canvas.height);const step=Math.max(1,Math.floor(canvas.width/500));ctx.save();ctx.strokeStyle='#a78bfa';ctx.fillStyle='#a78bfa';ctx.lineWidth=Math.max(2,canvas.width/360);for(let y=step*4;y<canvas.height;y+=step*12)for(let x=step*4;x<canvas.width;x+=step*12){const i=(y*canvas.width+x)*4;if(motion.data[i+2]<12)continue;const dx=(motion.data[i]/255*2-1),dy=(motion.data[i+1]/255*2-1);const len=Math.max(8,step*7);ctx.beginPath();ctx.moveTo(x-dx*len*.45,y+dy*len*.45);ctx.lineTo(x+dx*len*.45,y-dy*len*.45);ctx.stroke();ctx.beginPath();ctx.arc(x+dx*len*.45,y-dy*len*.45,Math.max(2,step*1.6),0,Math.PI*2);ctx.fill();}ctx.restore();if(playing){raf=requestAnimationFrame(draw);}};draw();return()=>cancelAnimationFrame(raf);},[ready,playing,tick]);
+ useEffect(()=>{if(!ready)return;const canvas=viewRef.current!,ctx=canvas.getContext('2d',{willReadFrequently:true})!;let raf=0,frame=0,startTime=performance.now();
+ const render=()=>{
+   // Keep the live preview lightweight enough for mobile: render a 480px-wide displacement pass.
+   const w=Math.min(480,canvas.width),h=Math.max(1,Math.round(canvas.height*w/canvas.width));
+   const src=document.createElement('canvas');src.width=w;src.height=h;const sc=src.getContext('2d',{willReadFrequently:true})!;sc.drawImage(sourceRef.current!,0,0,w,h);
+   const base=sc.getImageData(0,0,w,h),motion=document.createElement('canvas'),freeze=document.createElement('canvas');motion.width=freeze.width=w;motion.height=freeze.height=h;
+   const mc=motion.getContext('2d',{willReadFrequently:true})!,fc=freeze.getContext('2d',{willReadFrequently:true})!;
+   mc.drawImage(motionRef.current!,0,0,w,h);fc.drawImage(freezeRef.current!,0,0,w,h);
+   const md=mc.getImageData(0,0,w,h).data,fd=fc.getImageData(0,0,w,h).data,out=new ImageData(w,h),t=(performance.now()-startTime)/1000;
+   const amp=strength*10,phase=speed*t;
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+     const i=(y*w+x)*4,dx=(md[i]/255*2-1),dy=(md[i+1]/255*2-1),paint=md[i+2]/255,locked=fd[i+3]/255;
+     const wave=Math.sin(phase+(x/w*dx+y/h*dy)*12),shift=paint*(1-locked)*wave*amp;
+     const sx=Math.max(0,Math.min(w-1,Math.round(x-dx*shift))),sy=Math.max(0,Math.min(h-1,Math.round(y+dy*shift))),si=(sy*w+sx)*4;
+     out.data[i]=base.data[si];out.data[i+1]=base.data[si+1];out.data[i+2]=base.data[si+2];out.data[i+3]=base.data[si+3];
+   }
+   const output=document.createElement('canvas');output.width=w;output.height=h;output.getContext('2d')!.putImageData(out,0,0);
+   ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(output,0,0,canvas.width,canvas.height);
+   // Direction arrows remain visible as an editing overlay.
+   const step=Math.max(1,Math.floor(w/220));ctx.save();ctx.strokeStyle='#c4a7ff';ctx.fillStyle='#c4a7ff';ctx.lineWidth=Math.max(1,canvas.width/500);
+   for(let y=step*4;y<h;y+=step*12)for(let x=step*4;x<w;x+=step*12){const i=(y*w+x)*4;if(md[i+2]<12)continue;const dx=md[i]/255*2-1,dy=md[i+1]/255*2-1,len=Math.max(5,step*5),X=x*canvas.width/w,Y=y*canvas.height/h,L=len*canvas.width/w;ctx.beginPath();ctx.moveTo(X-dx*L*.45,Y+dy*L*.45);ctx.lineTo(X+dx*L*.45,Y-dy*L*.45);ctx.stroke();ctx.beginPath();ctx.arc(X+dx*L*.45,Y-dy*L*.45,Math.max(1,canvas.width/500),0,Math.PI*2);ctx.fill();}
+   ctx.restore();
+   if(playing)raf=requestAnimationFrame(render);
+ };
+ render();return()=>cancelAnimationFrame(raf);
+ },[ready,playing,tick,speed,strength]);
  const point=(e:React.PointerEvent<HTMLDivElement>)=>{const c=viewRef.current!,r=c.getBoundingClientRect();return{x:Math.max(0,Math.min(c.width,(e.clientX-r.left)*c.width/r.width)),y:Math.max(0,Math.min(c.height,(e.clientY-r.top)*c.height/r.height))};};
  const snapshot=()=>{if(!motionRef.current||!freezeRef.current)return;history.current=[...history.current.slice(-11),{motion:motionRef.current.getContext('2d')!.getImageData(0,0,motionRef.current.width,motionRef.current.height),freeze:freezeRef.current.getContext('2d')!.getImageData(0,0,freezeRef.current.width,freezeRef.current.height)}];setHistoryCount(history.current.length);};
  const stamp=(x:number,y:number,dx:number,dy:number)=>{
