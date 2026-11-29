@@ -23,7 +23,7 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
   <section className="mask-dialog motion-dialog">
    <header className="mask-header"><div><span className="eyebrow">PARALLAX · LAYER MOTION</span><strong>Motion Adder <small>{name}</small></strong></div><button className="mask-close" onClick={onClose} aria-label="Close"><X size={19}/></button></header>
    <div className="motion-intro">Paint movement direction onto this layer. Freeze protected areas to keep them still.</div>
-   <div className="motion-canvas-wrap">{!ready&&<span className="mask-loading">Preparing layer…</span>}<canvas ref={viewRef}/><canvas ref={motionRef} className="motion-hidden-map"/><canvas ref={freezeRef} className="motion-hidden-map"/><div className="motion-preview-tag"><span className="live-dot"/> {playing?'LIVE PREVIEW':'EDIT MODE'}</div></div>
+   <div className="motion-canvas-wrap">{!ready&&<span className="mask-loading">Preparing layer…</span>}<canvas ref={viewRef} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}/><canvas ref={motionRef} className="motion-hidden-map"/><canvas ref={freezeRef} className="motion-hidden-map"/><div className="motion-preview-tag"><span className="live-dot"/> {playing?'LIVE PREVIEW':'EDIT MODE'}</div></div>
    <div className="motion-tool-row">
     <button className={tool==='motion'?'active':''} onClick={()=>setTool('motion')}><ArrowUpRight size={16}/> Motion</button>
     <button className={tool==='freeze'?'active':''} onClick={()=>setTool('freeze')}><Lock size={15}/> Freeze</button>
