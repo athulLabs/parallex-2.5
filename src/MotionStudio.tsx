@@ -10,7 +10,8 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
  const imageRef=useRef<HTMLImageElement|null>(null);
  const motionRef=useRef<HTMLCanvasElement|null>(null);
  const freezeRef=useRef<HTMLCanvasElement|null>(null);
- const overlayRef=useRef<HTMLCanvasElement|null>(null);\n const inputRef=useRef<HTMLCanvasElement|null>(null);
+ const overlayRef=useRef<HTMLCanvasElement|null>(null);
+ const inputRef=useRef<HTMLCanvasElement|null>(null);
  const previewRef=useRef<HTMLCanvasElement|null>(null);
  const drawing=useRef(false),last=useRef<{x:number;y:number}|null>(null),history=useRef<Snapshot[]>([]),raf=useRef(0),lastFrame=useRef(0);
  const [ready,setReady]=useState(false),[tool,setTool]=useState<Tool>('motion'),[brush,setBrush]=useState(36),[speed,setSpeed]=useState(initialSpeed),[strength,setStrength]=useState(initialStrength),[playing,setPlaying]=useState(false),[zoom,setZoom]=useState(1),[undoCount,setUndoCount]=useState(0),[hint,setHint]=useState('Drag across the image to paint a direction.');
