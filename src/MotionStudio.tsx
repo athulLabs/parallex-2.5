@@ -59,7 +59,7 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
   sc.putImageData(result,0,0);const ctx=out.getContext('2d');if(ctx){ctx.clearRect(0,0,w,h);ctx.drawImage(src,0,0,w,h);}
  };
  useEffect(()=>{if(!ready||!playing)return;let active=true;const tick=(time:number)=>{if(!active)return;if(time-lastFrame.current>45){renderFrame(time);lastFrame.current=time;}raf.current=requestAnimationFrame(tick);};raf.current=requestAnimationFrame(tick);return()=>{active=false;cancelAnimationFrame(raf.current);};},[ready,playing,speed,strength]);
- useEffect(()=>{drawOverlay();},[ready,tool]);
+ useEffect(()=>{drawOverlay();},[ready,tool,playing]);
  const apply=()=>{if(!ready)return;onApply(motionRef.current!.toDataURL('image/png'),freezeRef.current!.toDataURL('image/png'),speed,strength);};
  const togglePreview=()=>{if(playing){setPlaying(false);setHint('Preview stopped. Your painted maps are preserved.');}else{setPlaying(true);setHint('Preview is running. Stop it to continue painting.');}};
  return <div className="mask-overlay motion-overlay" role="dialog" aria-modal="true" aria-label="Motion Adder"><section className="mask-dialog motion-dialog motion-rebuild">
