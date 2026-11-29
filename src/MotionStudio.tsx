@@ -10,7 +10,7 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
  const imageRef=useRef<HTMLImageElement|null>(null);
  const motionRef=useRef<HTMLCanvasElement|null>(null);
  const freezeRef=useRef<HTMLCanvasElement|null>(null);
- const overlayRef=useRef<HTMLCanvasElement|null>(null);
+ const overlayRef=useRef<HTMLCanvasElement|null>(null);\n const inputRef=useRef<HTMLCanvasElement|null>(null);
  const previewRef=useRef<HTMLCanvasElement|null>(null);
  const drawing=useRef(false),last=useRef<{x:number;y:number}|null>(null),history=useRef<Snapshot[]>([]),raf=useRef(0),lastFrame=useRef(0);
  const [ready,setReady]=useState(false),[tool,setTool]=useState<Tool>('motion'),[brush,setBrush]=useState(36),[speed,setSpeed]=useState(initialSpeed),[strength,setStrength]=useState(initialStrength),[playing,setPlaying]=useState(false),[zoom,setZoom]=useState(1),[undoCount,setUndoCount]=useState(0),[hint,setHint]=useState('Drag across the image to paint a direction.');
@@ -19,7 +19,7 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
   const image=new Image();image.onload=()=>{
    if(cancelled)return;imageRef.current=image;
    const w=image.naturalWidth,h=image.naturalHeight;
-   [motionRef.current,freezeRef.current,overlayRef.current,previewRef.current].forEach(c=>{if(c){c.width=w;c.height=h;}});
+   [motionRef.current,freezeRef.current,overlayRef.current,previewRef.current,inputRef.current].forEach(c=>{if(c){c.width=w;c.height=h;}});
    const load=(url:string|undefined,target:HTMLCanvasElement|null)=>{if(!url||!target)return;const map=new Image();map.onload=()=>{if(!cancelled)target.getContext('2d')?.drawImage(map,0,0,w,h);};map.src=url;};
    load(initialMotion,motionRef.current);load(initialFreeze,freezeRef.current);
    setReady(true);
@@ -34,7 +34,7 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
   if(tool==='freeze'){ctx.globalAlpha=.42;ctx.drawImage(f,0,0);ctx.globalAlpha=1;}
  };
  const save=()=>{const m=motionRef.current,f=freezeRef.current;if(!m||!f)return;history.current=[...history.current.slice(-19),{motion:m.toDataURL('image/png'),freeze:f.toDataURL('image/png')}];setUndoCount(history.current.length);};
- const position=(e:ReactPointerEvent<HTMLCanvasElement>)=>{const c=overlayRef.current!,r=c.getBoundingClientRect();return{x:Math.max(0,Math.min(c.width,(e.clientX-r.left)*c.width/r.width)),y:Math.max(0,Math.min(c.height,(e.clientY-r.top)*c.height/r.height))};};
+ const position=(e:ReactPointerEvent<HTMLCanvasElement>)=>{const c=inputRef.current!,r=c.getBoundingClientRect();return{x:Math.max(0,Math.min(c.width,(e.clientX-r.left)*c.width/r.width)),y:Math.max(0,Math.min(c.height,(e.clientY-r.top)*c.height/r.height))};};
  const stamp=(x:number,y:number,dx:number,dy:number)=>{
   const m=motionRef.current!,f=freezeRef.current!,o=overlayRef.current!,radius=Math.max(2,brush*m.width/Math.max(1,o.getBoundingClientRect().width)/2);
   if(tool==='erase'){[m,f].forEach(c=>{const q=c.getContext('2d')!;q.save();q.globalCompositeOperation='destination-out';q.beginPath();q.arc(x,y,radius,0,Math.PI*2);q.fill();q.restore();});}
@@ -71,7 +71,7 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
    <canvas ref={previewRef} className="motion-preview-canvas"/>
    <canvas ref={overlayRef} className="motion-overlay-canvas"/>
    <canvas ref={motionRef} className="motion-hidden-map"/><canvas ref={freezeRef} className="motion-hidden-map"/>
-   <canvas className="motion-input-canvas" ref={undefined} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={()=>{drawing.current=false;last.current=null;}}/>
+   <canvas className="motion-input-canvas" ref={inputRef} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={()=>{drawing.current=false;last.current=null;}}/>
   </div></div>
   <div className="motion-tool-row"><button type="button" className={tool==='motion'?'active':''} onClick={()=>{setPlaying(false);setTool('motion');setHint('Drag across the image. The stroke direction controls movement.');}}><ArrowUpRight size={16}/> Motion</button><button type="button" className={tool==='freeze'?'active':''} onClick={()=>{setPlaying(false);setTool('freeze');setHint('Paint areas that should remain still.');}}><Lock size={15}/> Freeze</button><button type="button" className={tool==='erase'?'active':''} onClick={()=>{setPlaying(false);setTool('erase');setHint('Drag to erase motion and freeze maps.');}}><Eraser size={15}/> Erase</button><button type="button" onClick={undo} disabled={!undoCount}><Undo2 size={15}/> Undo</button><button type="button" onClick={clear} disabled={!ready}><RotateCcw size={15}/> Clear</button></div>
   <label className="motion-slider">Brush size <b>{brush}px</b><input type="range" min="8" max="110" step="2" value={brush} onChange={e=>setBrush(+e.target.value)}/></label>
