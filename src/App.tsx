@@ -401,7 +401,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
           mesh!.userData.fxUniforms=shader.uniforms;
           mesh!.userData.motionUniforms=shader.uniforms;
           shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nuniform sampler2D uMotionMap; uniform sampler2D uFreezeMap; uniform float uMotionTime,uMotionStrength,uMotionSpeed,uMotionEnabled;');
-          shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nif(uMotionEnabled>0.5){vec4 motionField=texture2D(uMotionMap,uv);float frozen=texture2D(uFreezeMap,uv).r;vec2 rawDirection=(motionField.rg-vec2(.5))*2.0;float directionLength=length(rawDirection);vec2 direction=directionLength>.08?rawDirection/directionLength:vec2(0.0,1.0);float painted=smoothstep(.025,.22,motionField.b);float wave=sin(uMotionTime*uMotionSpeed-dot(uv,direction)*12.0);float edgeFade=smoothstep(0.0,.12,uv.x)*smoothstep(0.0,.12,1.0-uv.x)*smoothstep(0.0,.12,uv.y)*smoothstep(0.0,.12,1.0-uv.y);transformed.xy+=direction*painted*(1.0-frozen)*wave*uMotionStrength*.38*edgeFade;}');
+          shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nif(uMotionEnabled>0.5){vec4 motionField=texture2D(uMotionMap,uv);float frozen=texture2D(uFreezeMap,uv).r;vec2 rawDirection=(motionField.rg-vec2(.5))*2.0;rawDirection.y=-rawDirection.y;float directionLength=length(rawDirection);vec2 direction=directionLength>.08?rawDirection/directionLength:vec2(0.0,1.0);float painted=smoothstep(.025,.22,motionField.b);float wave=sin(uMotionTime*uMotionSpeed-dot(uv,direction)*12.0);float edgeFade=smoothstep(0.0,.12,uv.x)*smoothstep(0.0,.12,1.0-uv.x)*smoothstep(0.0,.12,uv.y)*smoothstep(0.0,.12,1.0-uv.y);transformed.xy+=direction*painted*(1.0-frozen)*wave*uMotionStrength*.38*edgeFade;}');
 
           shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform int uFxFilter; uniform float uFxAmount,uFxBrightness,uFxContrast,uFxSaturation,uFxWarmth,uFxGlow,uFxBlur,uFxGrain,uFxVignette,uFxGlitch,uFxRgb;');
           shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
@@ -442,7 +442,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
 `);
         };
         material.customProgramCacheKey=()=> 'parallax-layer-fx-v1';
-        mesh = new THREE.Mesh(new THREE.PlaneGeometry(boardW, BOARD_H, 56, 56), material);
+        mesh = new THREE.Mesh(new THREE.PlaneGeometry(boardW, BOARD_H, 128, 128), material);
         mesh.userData.layerId = layer.id;
         scene.add(mesh);
         meshes.current.set(layer.id, mesh);
