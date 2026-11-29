@@ -995,3 +995,25 @@ html, body, #root { width:100%; max-width:100%; overflow-x:hidden; }
 .motion-dialog .motion-canvas-wrap{touch-action:none;overscroll-behavior:contain;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .motion-dialog .motion-canvas-wrap>canvas:first-child{pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none}
 .motion-dialog .motion-preview-tag{pointer-events:none}
+
+
+/* Motion Adder v2: separate full-resolution preview and editable overlay */
+.motion-dialog{min-width:0;overflow:hidden}
+.motion-dialog .motion-zoom-row{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-shrink:0}
+.motion-dialog .motion-zoom-row button{height:30px;min-width:34px;border:1px solid #393849;border-radius:7px;background:#171827;color:#d6d1e8;display:flex;align-items:center;justify-content:center;gap:4px;font-size:11px}
+.motion-dialog .motion-zoom-row span{font:11px 'DM Mono',monospace;color:#bcb5d0;min-width:42px;text-align:center}
+.motion-dialog .motion-canvas-wrap{width:100%;min-width:0;min-height:180px;flex:1 1 auto;overflow:auto;display:block;position:relative;touch-action:pan-x pan-y;overscroll-behavior:contain;background:#080a12}
+.motion-dialog .motion-canvas-stack{position:relative;max-width:none;margin:0 auto;line-height:0;flex-shrink:0}
+.motion-dialog .motion-canvas-stack canvas{display:block;width:100%;height:auto;max-width:none}
+.motion-dialog .motion-canvas-stack .motion-paint-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.motion-dialog .motion-tool-row button{cursor:pointer;touch-action:manipulation}
+.motion-dialog .motion-slider input{min-width:0;touch-action:pan-x}
+.motion-dialog button:disabled{opacity:.4;cursor:not-allowed}
+@media(max-width:600px){
+ .motion-dialog{height:96dvh;max-height:96dvh;display:flex;flex-direction:column}
+ .motion-dialog .motion-canvas-wrap{min-height:150px;max-height:none}
+ .motion-dialog .motion-tool-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+ .motion-dialog .motion-slider-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ .motion-dialog .mask-footer{display:flex;gap:8px}
+ .motion-dialog .mask-footer button{flex:1;min-width:0}
+}
