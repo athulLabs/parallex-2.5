@@ -982,8 +982,40 @@ export default function App() {
         } catch { /* try the next H.264 profile */ }
       }
       if (!support?.config) {
-        alert(`${exportResolution} H.264 export at ${width} × ${height} is not supported by this browser/device. Choose a lower export resolution or try an updated Chrome/Samsung Internet browser. PARALLAX will not silently reduce your selected resolution.`);
-        return;
+        // Android devices may lack a 2K H.264 hardware profile. Keep the requested dimensions and try VP9/VP8 WebM.
+        const mime = ['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type => MediaRecorder.isTypeSupported(type));
+        const capture = (outputCanvas as any).captureStream;
+        if (!mime || !capture) {
+          alert(`${exportResolution} H.264 is unavailable and this browser has no WebM encoder for ${width} × ${height}.`);
+          return;
+        }
+        const exportRender = (window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'start'|'restore'|'frame',width?:number,height?:number,ratio?:number,time?:number)=>void)|undefined;
+        if (!exportRender) throw new Error('High-resolution scene renderer is not available.');
+        exportRender('start',width,height,exportRatio);
+        setPlaying(false);
+        const stream = capture.call(outputCanvas,0) as MediaStream;
+        const videoTrack = stream.getVideoTracks()[0] as any;
+        const chunks:BlobPart[]=[];
+        const recorder = new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:exportResolution==='4K'?40000000:exportResolution==='2K'?24000000:16000000});
+        recorder.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data);};
+        const stopped=new Promise<void>((resolve,reject)=>{recorder.onerror=()=>reject(new Error('WebM recording failed.'));recorder.onstop=()=>resolve();});
+        recorder.start(250);
+        try {
+          for(let frameIndex=0;frameIndex<totalFrames;frameIndex++){
+            const time=frameIndex/fps;setPlayhead(time);
+            await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+            exportRender('frame',undefined,undefined,undefined,time);
+            outputContext.drawImage(sourceCanvas,0,0,width,height);
+            if(videoTrack.requestFrame)videoTrack.requestFrame();
+            await new Promise(resolve=>setTimeout(resolve,1000/fps));
+          }
+        } finally {if(recorder.state!=='inactive')recorder.stop();}
+        await stopped;stream.getTracks().forEach(track=>track.stop());
+        const blob=new Blob(chunks,{type:mime});if(!blob.size)throw new Error('WebM export was empty.');
+        const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;
+        link.download=(projectName.trim()||'parallax-scene').replace(/[^a-z0-9-_]+/gi,'-')+'.webm';
+        document.body.appendChild(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),10000);
+        alert(`${exportResolution} WebM export complete at ${width} × ${height}.`);return;
       }
       // Apply the negotiated encoder dimensions to the frame source too.
       outputCanvas.width = width;
@@ -1003,7 +1035,7 @@ export default function App() {
       const exportRender = (window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'start'|'restore'|'frame',width?:number,height?:number,ratio?:number,time?:number)=>void)|undefined;
       if (!exportRender) throw new Error('High-resolution scene renderer is not available.');
       exportRender('start', width, height, exportRatio);
-      setPlaying(true);
+      setPlaying(false);
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex++) {
         if (encodeError) throw encodeError;
         const time = frameIndex / fps;
