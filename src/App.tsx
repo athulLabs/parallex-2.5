@@ -224,13 +224,15 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     // Export directly from the Three.js scene at the requested output resolution.
     // This avoids enlarging the small mobile preview canvas and producing a soft video.
     (window as any).__PARALLAX_EXPORT_RENDER__ = (mode:'start'|'restore'|'frame', width?:number, height?:number, ratio?:number, time?:number) => {
-      if (mode === 'start' && width && height && ratio) {\n        (window as any).__PARALLAX_EXPORT_LOCK__=true;
+      if (mode === 'start' && width && height && ratio) {
+        (window as any).__PARALLAX_EXPORT_LOCK__=true;
         renderer.setPixelRatio(1);
         renderer.setSize(width, height, false);
         camera.aspect = ratio;
         applyCameraFraming(camera, cameraSettingsRef.current);
         renderer.render(scene, camera);
-      } else if(mode==='frame'){ if(typeof time==='number')meshes.current.forEach(mesh=>{const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;}); renderer.render(scene,camera); } else if (mode === 'restore' && host.current) {\n        (window as any).__PARALLAX_EXPORT_LOCK__=false;
+      } else if(mode==='frame'){ if(typeof time==='number')meshes.current.forEach(mesh=>{const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;}); renderer.render(scene,camera); } else if (mode === 'restore' && host.current) {
+        (window as any).__PARALLAX_EXPORT_LOCK__=false;
         const w = Math.max(1, host.current.clientWidth);
         const h = Math.max(1, host.current.clientHeight);
         renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
