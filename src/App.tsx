@@ -224,13 +224,13 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     // Export directly from the Three.js scene at the requested output resolution.
     // This avoids enlarging the small mobile preview canvas and producing a soft video.
     (window as any).__PARALLAX_EXPORT_RENDER__ = (mode:'start'|'restore'|'frame', width?:number, height?:number, ratio?:number, time?:number) => {
-      if (mode === 'start' && width && height && ratio) {
+      if (mode === 'start' && width && height && ratio) {\n        (window as any).__PARALLAX_EXPORT_LOCK__=true;
         renderer.setPixelRatio(1);
         renderer.setSize(width, height, false);
         camera.aspect = ratio;
         applyCameraFraming(camera, cameraSettingsRef.current);
         renderer.render(scene, camera);
-      } else if(mode==='frame'){ if(typeof time==='number')meshes.current.forEach(mesh=>{const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;}); renderer.render(scene,camera); } else if (mode === 'restore' && host.current) {
+      } else if(mode==='frame'){ if(typeof time==='number')if(!(window as any).__PARALLAX_EXPORT_LOCK__)meshes.current.forEach(mesh=>{const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;}); renderer.render(scene,camera); } else if (mode === 'restore' && host.current) {\n        (window as any).__PARALLAX_EXPORT_LOCK__=false;
         const w = Math.max(1, host.current.clientWidth);
         const h = Math.max(1, host.current.clientHeight);
         renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
@@ -940,7 +940,7 @@ export default function App() {
     const exportRatio = ASPECT_RATIOS[aspectRatio] ?? (9/16);
     // Use standard resolution dimensions per aspect ratio. For 4:5 and 3:4,
     // 1080p means a 1080px short edge (not an oversized 1536x1920 frame).
-    const resolutionScale = exportResolution === '4K' ? 2 : exportResolution === '2K' ? 4/3 : 1;
+    const resolutionScale = exportResolution === '4K' ? 2 : exportResolution === '2K' ? 4/3 : 1; // 2K portrait: 1440x2560; landscape: 2560x1440.
     const portraitShortEdge = 1080 * resolutionScale;
     const landscapeLongEdge = 1920 * resolutionScale;
     // Align H.264 dimensions to 16-pixel macroblocks for Android encoder compatibility.
