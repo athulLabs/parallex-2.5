@@ -223,7 +223,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
 
     // Export directly from the Three.js scene at the requested output resolution.
     // This avoids enlarging the small mobile preview canvas and producing a soft video.
-    (window as any).__PARALLAX_EXPORT_RENDER__ = (mode:'start'|'restore', width?:number, height?:number, ratio?:number) => {
+    (window as any).__PARALLAX_EXPORT_RENDER__ = (mode:'start'|'restore'|'frame', width?:number, height?:number, ratio?:number, time?:number) => {
       if (mode === 'start' && width && height && ratio) {
         renderer.setPixelRatio(1);
         renderer.setSize(width, height, false);
