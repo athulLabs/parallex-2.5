@@ -1007,7 +1007,8 @@ export default function App() {
         const time = frameIndex / fps;
         setPlayhead(time);
         await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-        exportRender('frame',undefined,undefined,undefined,time);\n        outputContext.drawImage(sourceCanvas, 0, 0, width, height);
+        exportRender('frame',undefined,undefined,undefined,time);
+        outputContext.drawImage(sourceCanvas, 0, 0, width, height);
         const frame = new VideoFrame(outputCanvas, {
           timestamp: Math.round(frameIndex * 1_000_000 / fps),
           duration: Math.round(1_000_000 / fps)
