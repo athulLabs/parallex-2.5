@@ -230,7 +230,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         camera.aspect = ratio;
         applyCameraFraming(camera, cameraSettingsRef.current);
         renderer.render(scene, camera);
-      } else if (mode === 'restore' && host.current) {
+      } else if(mode==='frame'){ if(typeof time==='number')meshes.current.forEach(mesh=>{const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;}); renderer.render(scene,camera); } else if (mode === 'restore' && host.current) {
         const w = Math.max(1, host.current.clientWidth);
         const h = Math.max(1, host.current.clientHeight);
         renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
@@ -407,7 +407,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
           shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
 #include <map_fragment>
 #ifdef USE_MAP
-  vec2 fxUv=vMapUv;\n  if(uMotionEnabled>0.5){vec4 mf=texture2D(uMotionMap,vMapUv);float frozen=texture2D(uFreezeMap,vMapUv).r;vec2 dir=(mf.rg-vec2(.5))*2.0;dir.y=-dir.y;float dl=length(dir);dir=dl>.08?dir/dl:vec2(0.0,1.0);float mask=smoothstep(.025,.22,mf.b)*(1.0-smoothstep(.08,.85,frozen));float travel=fract(uMotionTime*uMotionSpeed*.22);fxUv-=dir*mask*travel*clamp(uMotionStrength,0.0,1.5)*.085;}
+  vec2 fxUv=vMapUv;\n  if(uMotionEnabled>0.5){vec4 mf=texture2D(uMotionMap,vMapUv);float frozen=texture2D(uFreezeMap,vMapUv).r;vec2 dir=(mf.rg-vec2(.5))*2.0;dir.y=-dir.y;float dl=length(dir);dir=dl>.08?dir/dl:vec2(0.0,1.0);float mask=smoothstep(.025,.22,mf.b)*(1.0-smoothstep(.08,.85,frozen));float phase=uMotionTime*uMotionSpeed*1.35-dot(vMapUv,dir)*18.0;float travel=(sin(phase)*.5);fxUv-=dir*mask*travel*clamp(uMotionStrength,0.0,1.0)*.028;}
   if(uFxGlitch>0.001) fxUv.x+=sin(gl_FragCoord.y*.11)*uFxGlitch*.018;
   vec4 fxSample=texture2D(map,fxUv);
   if(uFxBlur>0.001){vec2 px=vec2(uFxBlur*.006);fxSample=(fxSample+texture2D(map,fxUv+vec2(px.x,0.0))+texture2D(map,fxUv-vec2(px.x,0.0))+texture2D(map,fxUv+vec2(0.0,px.y))+texture2D(map,fxUv-vec2(0.0,px.y)))/5.0;}
@@ -998,7 +998,7 @@ export default function App() {
         error: error => { encodeError = error; }
       });
       encoder.configure(support.config);
-      const exportRender = (window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'start'|'restore',width?:number,height?:number,ratio?:number)=>void)|undefined;
+      const exportRender = (window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'start'|'restore'|'frame',width?:number,height?:number,ratio?:number,time?:number)=>void)|undefined;
       if (!exportRender) throw new Error('High-resolution scene renderer is not available.');
       exportRender('start', width, height, exportRatio);
       setPlaying(true);
@@ -1007,7 +1007,7 @@ export default function App() {
         const time = frameIndex / fps;
         setPlayhead(time);
         await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-        outputContext.drawImage(sourceCanvas, 0, 0, width, height);
+        exportRender('frame',undefined,undefined,undefined,time);\n        outputContext.drawImage(sourceCanvas, 0, 0, width, height);
         const frame = new VideoFrame(outputCanvas, {
           timestamp: Math.round(frameIndex * 1_000_000 / fps),
           duration: Math.round(1_000_000 / fps)
