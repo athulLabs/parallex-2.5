@@ -727,7 +727,7 @@ export default function App() {
   const deleteSelectedKeyframe = () => { const target=selectedKeyframe ?? [...keyframes].sort((a,b)=>Math.abs(a.time-playhead)-Math.abs(b.time-playhead))[0] ?? null; if(!target)return; recordHistory(); setKeyframes(prev=>prev.filter(frame=>frame.id!==target.id)); setSelectedKeyframeId(null); };
   const playbackStart = useRef(0);
   useEffect(()=>{ if(tab==='properties') document.querySelector('.properties-panel')?.scrollTo({top:0,behavior:'smooth'}); },[tab,selectedId]);
-  useEffect(()=>{ if(!playing)return; playbackStart.current=playhead; let raf=0,last=0,elapsed=0; const tick=(now:number)=>{if(!last)last=now;elapsed+=Math.min(.1,(now-last)/1000);last=now;const next=Math.min(duration,playbackStart.current+elapsed);setPlayhead(next);if(next>=duration){setPlaying(false);return;}raf=requestAnimationFrame(tick);};raf=requestAnimationFrame(tick);return()=>cancelAnimationFrame(raf);},[playing,duration]);
+  useEffect(()=>{ if(!playing)return; playbackStart.current=playhead; let raf=0,last=0,elapsed=0,lastUiUpdate=0; const tick=(now:number)=>{if(!last)last=now;elapsed+=Math.min(.05,(now-last)/1000);last=now;const next=Math.min(duration,playbackStart.current+elapsed);if(now-lastUiUpdate>=1000/30||next>=duration){lastUiUpdate=now;setPlayhead(next);}if(next>=duration){setPlaying(false);return;}raf=requestAnimationFrame(tick);};raf=requestAnimationFrame(tick);return()=>cancelAnimationFrame(raf);},[playing,duration]);
 
   // Place new artwork at the centre of the currently visible composition, on its own Z plane.
   // The camera looks toward (animatedCamera.x, animatedCamera.y, 0); account for orbit so
