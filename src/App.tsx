@@ -230,7 +230,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         camera.aspect = ratio;
         applyCameraFraming(camera, cameraSettingsRef.current);
         renderer.render(scene, camera);
-      } else if(mode==='frame'){ if(typeof time==='number')if(!(window as any).__PARALLAX_EXPORT_LOCK__)meshes.current.forEach(mesh=>{const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;}); renderer.render(scene,camera); } else if (mode === 'restore' && host.current) {\n        (window as any).__PARALLAX_EXPORT_LOCK__=false;
+      } else if(mode==='frame'){ if(typeof time==='number')meshes.current.forEach(mesh=>{const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;}); renderer.render(scene,camera); } else if (mode === 'restore' && host.current) {\n        (window as any).__PARALLAX_EXPORT_LOCK__=false;
         const w = Math.max(1, host.current.clientWidth);
         const h = Math.max(1, host.current.clientHeight);
         renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
