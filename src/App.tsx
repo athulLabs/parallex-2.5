@@ -132,7 +132,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     camera.lookAt(0, 0, 0);
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     // ULTRA: render at native device density (up to 3x) with MSAA enabled.
-    renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.setClearColor(0x0e1018, 1);
@@ -222,20 +222,50 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
 
     // Export directly from the Three.js scene at the requested output resolution.
     // This avoids enlarging the small mobile preview canvas and producing a soft video.
-    (window as any).__PARALLAX_EXPORT_RENDER__ = (mode:'start'|'restore', width?:number, height?:number, ratio?:number) => {
+    const renderExportFrame = (frameLayers:Layer[], frameCamera:CameraTransform, time:number) => {
+      applyCameraFraming(camera, frameCamera);
+      resizeCompositionFrame();
+      const wind=windRef.current;
+      frameLayers.forEach(layer => {
+        const mesh=meshes.current.get(layer.id);
+        if(!mesh)return;
+        const speed=Math.max(.05,layer.motionSpeed??1);
+        const phase=(parseInt(layer.id.slice(0,5),36)||0)*.0007;
+        const wave=time*speed+phase;
+        const windPhase=wave*.28+phase;
+        const motionX=Math.sin(wave)*(layer.motionX??0)+Math.sin(windPhase)*wind.strength*.18*Math.cos(wind.direction);
+        const motionY=Math.sin(wave*.72+.8)*(layer.motionY??0)+Math.sin(windPhase*.8)*wind.strength*.10*Math.sin(wind.direction);
+        const motionRotation=Math.sin(wave*.55)*(layer.motionRotation??0);
+        mesh.position.set(layer.x+motionX,layer.y+motionY,layer.z);
+        mesh.scale.set(layer.scale*(layer.scaleX??1),layer.scale*(layer.scaleY??1),layer.scale*(layer.scaleZ??1));
+        mesh.rotation.z=THREE.MathUtils.degToRad(layer.rotation+motionRotation);
+        mesh.visible=layer.visible;
+        mesh.renderOrder=Math.round((layer.z+8)*100);
+        (mesh.material as THREE.MeshBasicMaterial).opacity=layer.opacity/100;
+      });
+      renderer.render(scene,camera);
+    };
+    (window as any).__PARALLAX_EXPORT_RENDER__ = (
+      mode:'start'|'frame'|'restore', width?:number, height?:number, ratio?:number,
+      frame?:{layers:Layer[];camera:CameraTransform;time:number}
+    ) => {
       if (mode === 'start' && width && height && ratio) {
         renderer.setPixelRatio(1);
         renderer.setSize(width, height, false);
         camera.aspect = ratio;
         applyCameraFraming(camera, cameraSettingsRef.current);
+        resizeCompositionFrame();
         renderer.render(scene, camera);
+      } else if (mode === 'frame' && frame) {
+        renderExportFrame(frame.layers,frame.camera,frame.time);
       } else if (mode === 'restore' && host.current) {
         const w = Math.max(1, host.current.clientWidth);
         const h = Math.max(1, host.current.clientHeight);
-        renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.setSize(w, h);
         camera.aspect = w / h;
         applyCameraFraming(camera, cameraSettingsRef.current);
+        resizeCompositionFrame();
         renderer.render(scene, camera);
       }
     };
@@ -897,8 +927,37 @@ export default function App() {
       alert('Could not save this project. Try removing very large images and saving again.');
     }
   };
+  const evaluateExportState = (time:number):{layers:Layer[];camera:CameraTransform} => {
+    const frames=[...keyframes].sort((a,b)=>a.time-b.time);
+    if(!frames.length)return {layers:layers.map(layer=>({...layer})),camera:{...cameraTransform}};
+    const before=[...frames].reverse().find(frame=>frame.time<=time)??frames[0];
+    const after=frames.find(frame=>frame.time>=time)??frames[frames.length-1];
+    const span=after.time-before.time;
+    const raw=span<=0?0:Math.max(0,Math.min(1,(time-before.time)/span));
+    const t=raw*raw*(3-2*raw);
+    const evaluated=layers.map(layer=>{
+      const a=before.layers[layer.id],b=after.layers[layer.id];
+      if(!a&&!b)return {...layer};
+      if(!a)return {...layer,...b};
+      if(!b)return {...layer,...a};
+      const mix=(key:keyof Transform)=>(a[key] as number)+((b[key] as number)-(a[key] as number))*t;
+      const rotationDelta=THREE.MathUtils.euclideanModulo(b.rotation-a.rotation+180,360)-180;
+      return {...layer,x:mix('x'),y:mix('y'),z:mix('z'),scale:mix('scale'),
+        scaleX:(a.scaleX??1)+((b.scaleX??1)-(a.scaleX??1))*t,
+        scaleY:(a.scaleY??1)+((b.scaleY??1)-(a.scaleY??1))*t,
+        scaleZ:(a.scaleZ??1)+((b.scaleZ??1)-(a.scaleZ??1))*t,
+        rotation:a.rotation+rotationDelta*t,opacity:mix('opacity')};
+    });
+    const cam=(key:keyof CameraTransform, fallback:number)=>((before.camera[key] as number|undefined)??fallback)+
+      (((after.camera[key] as number|undefined)??fallback)-((before.camera[key] as number|undefined)??fallback))*t;
+    const camera:CameraTransform={x:cam('x',0),y:cam('y',0),zoom:cam('zoom',1),z:cam('z',20),roll:cam('roll',0),yaw:cam('yaw',0),pitch:cam('pitch',0)};
+    return {layers:evaluated,camera};
+  };
+
   const exportVideo = async () => {
     const sourceCanvas = document.querySelector('.viewport canvas') as HTMLCanvasElement | null;
+    const previousPlayhead=playhead;
+    const wasPlaying=playing;
     if (!sourceCanvas) { alert('The preview is not ready yet.'); return; }
     if (keyframes.length < 2) { alert('Add at least two keyframes at different times before exporting a video.'); return; }
     if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
@@ -937,7 +996,6 @@ export default function App() {
     let encoder: VideoEncoder | null = null;
     try {
       setPlaying(false);
-      setPlayhead(0);
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       // Keep the requested resolution exact: never silently downgrade a 2K/4K export.
       const codecs = ['avc1.42001f','avc1.4d001f','avc1.640028','avc1.42001e'];
@@ -969,15 +1027,14 @@ export default function App() {
         error: error => { encodeError = error; }
       });
       encoder.configure(support.config);
-      const exportRender = (window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'start'|'restore',width?:number,height?:number,ratio?:number)=>void)|undefined;
+      const exportRender = (window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'start'|'frame'|'restore',width?:number,height?:number,ratio?:number,frame?:{layers:Layer[];camera:CameraTransform;time:number})=>void)|undefined;
       if (!exportRender) throw new Error('High-resolution scene renderer is not available.');
       exportRender('start', width, height, exportRatio);
-      setPlaying(true);
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex++) {
         if (encodeError) throw encodeError;
         const time = frameIndex / fps;
-        setPlayhead(time);
-        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        const evaluated=evaluateExportState(time);
+        exportRender('frame',width,height,exportRatio,{...evaluated,time});
         outputContext.drawImage(sourceCanvas, 0, 0, width, height);
         const frame = new VideoFrame(outputCanvas, {
           timestamp: Math.round(frameIndex * 1_000_000 / fps),
@@ -1012,8 +1069,8 @@ export default function App() {
     } finally {
       try { ((window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'restore')=>void)|undefined)?.('restore'); } catch { /* keep the editor usable if restoring the preview fails */ }
       if (encoder && encoder.state !== 'closed') encoder.close();
-      setPlaying(false);
-      setPlayhead(0);
+      setPlaying(wasPlaying);
+      setPlayhead(previousPlayhead);
     }
   };
   const loadProject = async (file: File) => {
