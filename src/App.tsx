@@ -965,7 +965,11 @@ export default function App() {
       return;
     }
     const fps = 30;
-    const totalFrames = Math.max(1, Math.ceil(duration * fps));
+    // Never truncate a scene at the UI duration when its final saved keyframe
+    // extends farther. Export through the latest authored scene time.
+    const lastKeyframeTime = keyframes.reduce((latest, frame) => Math.max(latest, Number(frame.time) || 0), 0);
+    const exportDuration = Math.max(duration, lastKeyframeTime);
+    const totalFrames = Math.max(1, Math.ceil(exportDuration * fps));
     // Export dimensions must follow the selected composition ratio, never the editor viewport.
     const exportRatio = ASPECT_RATIOS[aspectRatio] ?? (9/16);
     // Use standard resolution dimensions per aspect ratio. For 4:5 and 3:4,
