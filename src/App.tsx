@@ -21,7 +21,7 @@ type Layer = {
   x: number; y: number; z: number; scale: number; scaleX?: number; scaleY?: number; scaleZ?: number; rotation: number;
   visible: boolean; locked: boolean; opacity: number; width: number; height: number; isVideo?: boolean;
   motionX?: number; motionY?: number; motionRotation?: number; motionSpeed?: number; slot?: number;
-  textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; textLetterSpacing?: number; textLineSpacing?: number; textShadowColor?: string; textShadowBlur?: number; textShadowY?: number; textGradientStart?: string; textGradientEnd?: string; fx?:LayerFx;
+  textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; textLetterSpacing?: number; textLineSpacing?: number; textShadowColor?: string; textShadowBlur?: number; textShadowY?: number; textGradientStart?: string; textGradientEnd?: string; lyricStart?: number; lyricEnd?: number; lyricLine?: boolean; fx?:LayerFx;
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
 const renderTextArtwork = (text:string,font:string,size:number,color:string,bold:boolean,italic:boolean,align:'left'|'center'|'right',stroke:string,strokeWidth:number,letterSpacing=0,lineSpacing=1.15,shadowColor='transparent',shadowBlur=0,shadowY=0,gradientStart='',gradientEnd='') => {
@@ -673,6 +673,8 @@ export default function App() {
     return()=>{if(autosaveTimer.current!==null)window.clearTimeout(autosaveTimer.current);};
   },[hydrated,autosaveEnabled,layers,selectedId,projectName,duration,keyframes,cameraTransform,aspectRatio]);
   const animatedLayers = layers.map(layer => {
+    if (layer.lyricLine && (playhead < (layer.lyricStart??0) || playhead >= (layer.lyricEnd??duration))) return {...layer,visible:false};
+    if (layer.lyricLine) layer = {...layer,visible:true};
     if (!keyframes.length || (liveEditTime !== null && Math.abs(playhead-liveEditTime)<0.02)) return layer;
     const frames=[...keyframes].sort((a,b)=>a.time-b.time);
     const before=[...frames].reverse().find(frame=>frame.time<=playhead) ?? frames[0];
@@ -747,6 +749,22 @@ export default function App() {
     const font='Arial', size=96, color='#ffffff';
     const layer:Layer={id:uid(),name:'Text',fileName:'text-layer.png',url:renderTextArtwork(text,font,size,color,true,false,'center','#000000',0),...getLayerSpawnPosition(layers.length*.02),z:layers.length*.02,scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1,textContent:text,textFont:font,textSize:size,textColor:color,textBold:true,textItalic:false,textAlign:'center',textStroke:'#000000',textStrokeWidth:0,textLetterSpacing:0,textLineSpacing:1.15,textShadowColor:'#000000',textShadowBlur:0,textShadowY:4,textGradientStart:'',textGradientEnd:''};
     setLayers(prev=>[...prev,layer]);setSelectedId(layer.id);setTab('properties');
+  };
+  const splitLyricsIntoTimedLayers = () => {
+    if(!selected?.textContent?.trim()) return;
+    const lines=selected.textContent.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+    if(!lines.length) return;
+    recordHistory();
+    const lineDuration=Math.max(0.5,Math.min(8,duration/lines.length));
+    const start=playhead;
+    const additions:Layer[]=lines.map((line,index)=>{
+      const from=start+index*lineDuration, to=Math.min(duration,from+lineDuration);
+      const font=selected.textFont??'Arial',size=selected.textSize??96,color=selected.textColor??'#ffffff';
+      const url=renderTextArtwork(line,font,size,color,selected.textBold??false,selected.textItalic??false,selected.textAlign??'center',selected.textStroke??'#000000',selected.textStrokeWidth??0,selected.textLetterSpacing??0,selected.textLineSpacing??1.15,selected.textShadowColor??'transparent',selected.textShadowBlur??0,selected.textShadowY??0,selected.textGradientStart??'',selected.textGradientEnd??'');
+      return {...selected,id:uid(),name:'Lyric '+String(index+1).padStart(2,'0'),fileName:'lyric-line-'+(index+1)+'.png',textContent:line,url,lyricLine:true,lyricStart:Number(from.toFixed(2)),lyricEnd:Number(to.toFixed(2)),...getLayerSpawnPosition(layers.length*.02+index*.001),z:layers.length*.02+index*.001};
+    });
+    setLayers(prev=>[...prev.filter(layer=>layer.id!==selected.id),...additions]);setSelectedId(additions[0].id);
+    setMotionStatus('Created '+additions.length+' timed lyric lines. Adjust each line timing in Lyrics Studio.');
   };
   const updateTextLayer = (patch:Partial<Layer>) => {
     if(!selected?.textContent && selected?.textContent!=='')return;
@@ -936,6 +954,8 @@ export default function App() {
     const raw=span<=0?0:Math.max(0,Math.min(1,(time-before.time)/span));
     const t=raw*raw*(3-2*raw);
     const evaluated=layers.map(layer=>{
+      if(layer.lyricLine && (time < (layer.lyricStart??0) || time >= (layer.lyricEnd??duration))) return {...layer,visible:false};
+      if(layer.lyricLine) layer={...layer,visible:true};
       const a=before.layers[layer.id],b=after.layers[layer.id];
       if(!a&&!b)return {...layer};
       if(!a)return {...layer,...b};
@@ -1239,6 +1259,10 @@ export default function App() {
           {selected.textContent!==undefined && <section className="text-editor-card">
             <div className="world-divider"><span>TEXT EDITOR</span></div>
             <label>Text<textarea rows={3} value={selected.textContent} onChange={e=>updateTextLayer({textContent:e.target.value})} placeholder="Type your text"/></label>
+            <div className="lyrics-timeline-tools"><button type="button" onClick={splitLyricsIntoTimedLayers}>Split lyrics into timed lines</button><small>Creates separate text layers and distributes lines across the scene duration.</small></div>
+            {selected.lyricLine && <><label>Line in <b>{(selected.lyricStart??0).toFixed(2)}s</b><input type="range" min="0" max={Math.max(0,duration-.1)} step=".05" value={selected.lyricStart??0} onChange={e=>updateSelected({lyricStart:+e.target.value})}/></label>
+            <label>Line out <b>{(selected.lyricEnd??duration).toFixed(2)}s</b><input type="range" min={Math.min(duration,(selected.lyricStart??0)+.1)} max={duration} step=".05" value={selected.lyricEnd??duration} onChange={e=>updateSelected({lyricEnd:+e.target.value})}/></label>
+            <div className="lyrics-timeline-tools"><button type="button" onClick={()=>applyLayerAnimationPreset('fade')}>Fade in</button><button type="button" onClick={()=>applyLayerAnimationPreset('slide')}>Slide in</button><button type="button" onClick={()=>applyLayerAnimationPreset('zoom')}>Zoom in</button></div></>}
             <div className="lyrics-studio-heading"><div><strong>LYRICS STUDIO</strong><small>Typography · spacing · finish</small></div><span>PRO</span></div>
             <label>Typeface<select value={selected.textFont??'Arial'} onChange={e=>updateTextLayer({textFont:e.target.value})}>{['Arial','Helvetica','Avenir','Futura','Montserrat','Poppins','Inter','Roboto','Oswald','Bebas Neue','Anton','Georgia','Baskerville','Palatino','Garamond','Didot','Bodoni','Times New Roman','Cormorant Garamond','Playfair Display','Cinzel','Libre Baskerville','Lora','Merriweather','Verdana','Trebuchet MS','Courier New','Impact','Gill Sans','Franklin Gothic Medium'].map(font=><option key={font}>{font}</option>)}</select></label>
             <label>Size <b>{selected.textSize??96}px</b><input type="range" min="24" max="220" step="2" value={selected.textSize??96} onChange={e=>updateTextLayer({textSize:+e.target.value})}/></label>
