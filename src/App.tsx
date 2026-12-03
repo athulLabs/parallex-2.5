@@ -726,7 +726,7 @@ export default function App() {
     if(preset==='boomerang'){
       const middle=makeFrame(midTime,animatedLayers,animatedCamera);
       middle.layers={[selected.id]:{...base,x:base.x+1.1,y:base.y+.25}};
-      first.layers={[selected.id]:from};last.layers={[selected.id]:to;
+      first.layers={[selected.id]:from};last.layers={[selected.id]:to};
       setKeyframes(prev=>{const frames=[first,middle,last];const merged=frames.map(frame=>{const old=prev.find(item=>Math.abs(item.time-frame.time)<.015);return old?{...old,layers:{...old.layers,...frame.layers}}:frame;});return [...prev.filter(item=>frames.every(frame=>Math.abs(item.time-frame.time)>.015)),...merged].sort((x,y)=>x.time-y.time);});
       setSelectedKeyframeId(last.id);setPlayhead(startTime);setPlaying(false);setLiveEditTime(null);return;
     }
