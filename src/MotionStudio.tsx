@@ -16,6 +16,7 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
  const previewRef=useRef<HTMLCanvasElement|null>(null);
  const drawing=useRef(false),last=useRef<{x:number;y:number}|null>(null),history=useRef<Snapshot[]>([]),raf=useRef(0),lastFrame=useRef(0);
  const activePointers=useRef<Map<number,{x:number;y:number}>>(new Map());
+ const arrowStart=useRef<{x:number;y:number}|null>(null),arrowEnd=useRef<{x:number;y:number}|null>(null);
  const gesture=useRef<{distance:number;midX:number;midY:number;left:number;top:number;zoom:number}|null>(null);
  const [ready,setReady]=useState(false),[tool,setTool]=useState<Tool>('motion'),[brush,setBrush]=useState(36),[speed,setSpeed]=useState(initialSpeed),[strength,setStrength]=useState(initialStrength),[playing,setPlaying]=useState(false),[zoom,setZoom]=useState(1),[mode,setMode]=useState<'boomerang'|'infinite'>(initialMode??'infinite'),[motionDuration,setMotionDuration]=useState(initialDuration??10),[motionLength,setMotionLength]=useState(initialMotionLength??50),[undoCount,setUndoCount]=useState(0),[hint,setHint]=useState('Drag from tail to tip to draw an arrow. Arrow length controls travel distance.');
  useEffect(()=>{
@@ -37,6 +38,7 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
   if(tool==='motion'){ctx.globalAlpha=.58;ctx.drawImage(m,0,0);ctx.globalAlpha=1;}
   if(tool==='freeze'){ctx.globalAlpha=.42;ctx.drawImage(f,0,0);ctx.globalAlpha=1;}
   if(tool==='pin'){ctx.globalAlpha=.9;ctx.drawImage(p,0,0);ctx.globalAlpha=1;}
+  if(tool==='motion'&&arrowStart.current&&arrowEnd.current){const a=arrowStart.current,b=arrowEnd.current,dx=b.x-a.x,dy=b.y-a.y,angle=Math.atan2(dy,dx),head=Math.max(16,brush*.8);ctx.save();ctx.strokeStyle='#ffffff';ctx.fillStyle='#ffffff';ctx.lineWidth=Math.max(3,brush*.18);ctx.lineCap='round';ctx.shadowColor='#111827';ctx.shadowBlur=5;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(b.x-head*Math.cos(angle-.55),b.y-head*Math.sin(angle-.55));ctx.lineTo(b.x-head*Math.cos(angle+.55),b.y-head*Math.sin(angle+.55));ctx.closePath();ctx.fill();ctx.restore();}
  };
  const save=()=>{const m=motionRef.current,f=freezeRef.current;if(!m||!f)return;history.current=[...history.current.slice(-19),{motion:m.toDataURL('image/png'),freeze:f.toDataURL('image/png'),pin:pinRef.current!.toDataURL('image/png')}];setUndoCount(history.current.length);};
  const position=(e:ReactPointerEvent<HTMLCanvasElement>)=>{const c=inputRef.current!,r=c.getBoundingClientRect();return{x:Math.max(0,Math.min(c.width,(e.clientX-r.left)*c.width/r.width)),y:Math.max(0,Math.min(c.height,(e.clientY-r.top)*c.height/r.height))};};
@@ -60,7 +62,7 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
     return;
    }
   }
-  save();drawing.current=true;last.current=position(e);stamp(last.current.x,last.current.y,0,-1);
+  save();drawing.current=true;last.current=position(e);if(tool==='motion'){arrowStart.current=last.current;arrowEnd.current=last.current;drawOverlay();return;}stamp(last.current.x,last.current.y,0,-1);
  };
  const move=(e:ReactPointerEvent<HTMLCanvasElement>)=>{
   if(e.pointerType==='touch'&&activePointers.current.has(e.pointerId)){
@@ -73,12 +75,13 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
     return;
    }
   }
-  if(!drawing.current)return;e.preventDefault();const p=position(e),a=last.current??p,dx=p.x-a.x,dy=p.y-a.y,len=Math.hypot(dx,dy),steps=Math.max(1,Math.ceil(len/Math.max(1,brush*.045)));
+  if(!drawing.current)return;e.preventDefault();const p=position(e);if(tool==='motion'){arrowEnd.current=p;drawOverlay();return;}const a=last.current??p,dx=p.x-a.x,dy=p.y-a.y,len=Math.hypot(dx,dy),steps=Math.max(1,Math.ceil(len/Math.max(1,brush*.045)));
   for(let i=1;i<=steps;i++){const t=i/steps;stamp(a.x+dx*t,a.y+dy*t,len?dx/len:0,len?dy/len:-1);}last.current=p;
  };
  const end=(e?:ReactPointerEvent<HTMLCanvasElement>)=>{
   if(e&&e.pointerType==='touch'){activePointers.current.delete(e.pointerId);if(activePointers.current.size<2)gesture.current=null;}
   if(!drawing.current)return;drawing.current=false;last.current=null;
+  if(tool==='motion'&&arrowStart.current&&arrowEnd.current){const a=arrowStart.current,b=arrowEnd.current,dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(len>3){const c=motionRef.current!,q=c.getContext('2d')!,r=Math.max(2,brush/2),vx=dx/len,vy=dy/len,red=Math.round((vx*.5+.5)*255),green=Math.round((vy*.5+.5)*255);q.save();q.strokeStyle='rgba('+red+','+green+',255,1)';q.fillStyle='rgba('+red+','+green+',255,1)';q.lineWidth=r*2;q.lineCap='round';q.beginPath();q.moveTo(a.x,a.y);q.lineTo(b.x,b.y);q.stroke();q.beginPath();q.arc(a.x,a.y,r,0,Math.PI*2);q.arc(b.x,b.y,r,0,Math.PI*2);q.fill();q.restore();}arrowStart.current=null;arrowEnd.current=null;drawOverlay();}
   if(e){try{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}catch{}}
   setHint('Stroke saved. Paint another direction or preview.');
  };
