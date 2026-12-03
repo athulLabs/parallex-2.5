@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import MaskEditor from './MaskEditor';
+import MotionStudio from './MotionStudio';
 import Library from './Library';
 import {
   Upload, Layers3, Image as ImageIcon, Move3D, SlidersHorizontal, Eye, EyeOff,
@@ -20,7 +21,7 @@ type Layer = {
   id: string; name: string; url: string; fileName: string;
   x: number; y: number; z: number; scale: number; scaleX?: number; scaleY?: number; scaleZ?: number; rotation: number;
   visible: boolean; locked: boolean; opacity: number; width: number; height: number; isVideo?: boolean;
-  motionX?: number; motionY?: number; motionRotation?: number; motionSpeed?: number; slot?: number;
+  motionX?: number; motionY?: number; motionRotation?: number; motionSpeed?: number; motionMap?:string; freezeMap?:string; pinMap?:string; motionFieldSpeed?:number; motionStrength?:number; motionMode?:'boomerang'|'infinite'; motionDuration?:number; slot?: number;
   textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; textLetterSpacing?: number; textLineSpacing?: number; textShadowColor?: string; textShadowBlur?: number; textShadowY?: number; textGradientStart?: string; textGradientEnd?: string; lyricStart?: number; lyricEnd?: number; lyricLine?: boolean; fx?:LayerFx;
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -222,6 +223,16 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
 
     // Export directly from the Three.js scene at the requested output resolution.
     // This avoids enlarging the small mobile preview canvas and producing a soft video.
+    const syncLayerMotion=(mesh:THREE.Mesh,layer:Layer,time:number)=>{
+      const uniforms=mesh.userData.fxUniforms; if(!uniforms)return;
+      const load=(key:'motionMap'|'freezeMap'|'pinMap',uniform:'uMotionMap'|'uFreezeMap'|'uPinMap')=>{
+        const source=layer[key]||''; if(mesh.userData[key+'Source']===source)return; mesh.userData[key+'Source']=source;
+        const previous=mesh.userData[key+'Texture'] as THREE.Texture|undefined; previous?.dispose();
+        if(source){const texture=new THREE.TextureLoader().load(source);texture.colorSpace=THREE.NoColorSpace;texture.flipY=false;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;mesh.userData[key+'Texture']=texture;uniforms[uniform].value=texture;}else{mesh.userData[key+'Texture']=null;uniforms[uniform].value=null;}
+      };
+      load('motionMap','uMotionMap');load('freezeMap','uFreezeMap');load('pinMap','uPinMap');
+      uniforms.uMotionTime.value=time;uniforms.uMotionSpeed.value=layer.motionFieldSpeed??1;uniforms.uMotionStrength.value=layer.motionStrength??.65;uniforms.uMotionDuration.value=layer.motionDuration??10;uniforms.uMotionMode.value=layer.motionMode==='boomerang'?1:0;
+    };
     const renderExportFrame = (frameLayers:Layer[], frameCamera:CameraTransform, time:number) => {
       applyCameraFraming(camera, frameCamera);
       resizeCompositionFrame();
@@ -229,6 +240,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       frameLayers.forEach(layer => {
         const mesh=meshes.current.get(layer.id);
         if(!mesh)return;
+        syncLayerMotion(mesh,layer,time);
         const speed=Math.max(.05,layer.motionSpeed??1);
         const phase=(parseInt(layer.id.slice(0,5),36)||0)*.0007;
         const wave=time*speed+phase;
@@ -316,6 +328,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       layersRef.current.forEach(layer => {
         const mesh = meshes.current.get(layer.id);
         if (!mesh) return;
+        syncLayerMotion(mesh,layer,time);
         const isPlaying = playingRef.current;
         const speed = Math.max(0.05, layer.motionSpeed ?? 1);
         const phase = (parseInt(layer.id.slice(0, 5), 36) || 0) * 0.0007;
@@ -404,13 +417,19 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       if (!mesh) {
         const material = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false });
         material.onBeforeCompile=(shader)=>{
-          Object.assign(shader.uniforms,{uFxFilter:{value:0},uFxAmount:{value:1},uFxBrightness:{value:1},uFxContrast:{value:1},uFxSaturation:{value:1},uFxWarmth:{value:0},uFxGlow:{value:0},uFxBlur:{value:0},uFxGrain:{value:0},uFxVignette:{value:0},uFxGlitch:{value:0},uFxRgb:{value:0}});
+          Object.assign(shader.uniforms,{uFxFilter:{value:0},uFxAmount:{value:1},uFxBrightness:{value:1},uFxContrast:{value:1},uFxSaturation:{value:1},uFxWarmth:{value:0},uFxGlow:{value:0},uFxBlur:{value:0},uFxGrain:{value:0},uFxVignette:{value:0},uFxGlitch:{value:0},uFxRgb:{value:0},uMotionMap:{value:null},uFreezeMap:{value:null},uPinMap:{value:null},uMotionTime:{value:0},uMotionSpeed:{value:1},uMotionStrength:{value:.65},uMotionDuration:{value:10},uMotionMode:{value:0}});
           mesh!.userData.fxUniforms=shader.uniforms;
-          shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform int uFxFilter; uniform float uFxAmount,uFxBrightness,uFxContrast,uFxSaturation,uFxWarmth,uFxGlow,uFxBlur,uFxGrain,uFxVignette,uFxGlitch,uFxRgb;');
+          shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform int uFxFilter; uniform float uFxAmount,uFxBrightness,uFxContrast,uFxSaturation,uFxWarmth,uFxGlow,uFxBlur,uFxGrain,uFxVignette,uFxGlitch,uFxRgb; uniform sampler2D uMotionMap,uFreezeMap,uPinMap; uniform float uMotionTime,uMotionSpeed,uMotionStrength,uMotionDuration; uniform int uMotionMode;');
           shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
 #include <map_fragment>
 #ifdef USE_MAP
   vec2 fxUv=vMapUv;
+  vec4 motionField=texture2D(uMotionMap,vMapUv); vec4 freezeField=texture2D(uFreezeMap,vMapUv); vec4 pinField=texture2D(uPinMap,vMapUv);
+  float motionPhase=mod(uMotionTime,max(uMotionDuration,.1))/max(uMotionDuration,.1);
+  float motionWave=uMotionMode==1?(1.0-abs(motionPhase*2.0-1.0)):sin(motionPhase*6.2831853);
+  float motionMask=motionField.a*(1.0-max(freezeField.a,pinField.a));
+  vec2 motionDirection=motionField.rg*2.0-1.0;
+  fxUv+=motionDirection*motionMask*motionWave*sin(uMotionTime*uMotionSpeed*6.2831853)*uMotionStrength*.025;
   if(uFxGlitch>0.001) fxUv.x+=sin(gl_FragCoord.y*.11)*uFxGlitch*.018;
   vec4 fxSample=texture2D(map,fxUv);
   if(uFxBlur>0.001){vec2 px=vec2(uFxBlur*.006);fxSample=(fxSample+texture2D(map,fxUv+vec2(px.x,0.0))+texture2D(map,fxUv-vec2(px.x,0.0))+texture2D(map,fxUv+vec2(0.0,px.y))+texture2D(map,fxUv-vec2(0.0,px.y)))/5.0;}
@@ -609,6 +628,7 @@ export default function App() {
   const [fxSubTab,setFxSubTab]=useState<'effects'|'filters'|'motion'>('effects');
   const [projectName, setProjectName] = useState('Untitled Scene');
   const [maskLayerId, setMaskLayerId] = useState<string | null>(null);
+  const [motionStudioLayerId,setMotionStudioLayerId]=useState<string|null>(null);
   const [duration, setDuration] = useState(10);
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -1204,6 +1224,8 @@ export default function App() {
               <label className="fx-slider fx-filter-intensity"><span>Filter intensity</span><b>{Math.round(selectedFx.filterAmount*100)}%</b><input type="range" min="0" max="1" step=".01" value={selectedFx.filterAmount} onChange={e=>updateSelectedFx({filterAmount:+e.target.value})}/></label>
               {([['Brightness','brightness',.4,1.8,.01],['Contrast','contrast',.5,1.8,.01],['Saturation','saturation',0,2,.01],['Warmth','warmth',-1,1,.01]] as [string,'brightness'|'contrast'|'saturation'|'warmth',number,number,number][]).map(([label,key,min,max,step])=><label className="fx-slider" key={key}><span>{label}</span><b>{selectedFx[key].toFixed(2)}</b><input type="range" min={min} max={max} step={step} value={selectedFx[key]} onChange={e=>updateSelectedFx({[key]:+e.target.value})}/></label>)}
             </div> : <div className="fx-motion-panel">
+              <button type="button" className="motion-adder-launch" onClick={()=>setMotionStudioLayerId(selected.id)}><ArrowUpRight size={16}/><span><b>{selected.motionMap?'Edit Motion Field':'Open Motion Adder'}</b><small>Brush direction · Freeze · Pin anchor · Boomerang · Infinite</small></span><span>OPEN</span></button>
+              {selected.motionMap&&<div className="fx-note">Painted motion field is active on this layer.</div>}
               <div className="fx-preset-grid">{([['fade','Fade In'],['zoom','Zoom'],['slide','Slide In'],['float','Float'],['rotate','Slow Rotate'],['pulse','Pulse'],['shake','Shake']] as ['fade'|'zoom'|'slide'|'float'|'rotate'|'pulse'|'shake',string][]).map(([id,label])=><button type="button" key={id} onClick={()=>applyLayerAnimationPreset(id)}><span>{label}</span><small>ADD KEYFRAMES</small></button>)}</div>
               <div className="fx-note">Presets add real start/end keyframes to {selected.name}; other layer tracks stay untouched.</div>
               <label className="fx-slider"><span>Layer drift X</span><b>{(selected.motionX??0).toFixed(2)}</b><input type="range" min="0" max=".8" step=".01" value={selected.motionX??0} onChange={e=>updateSelected({motionX:+e.target.value})}/></label>
@@ -1336,6 +1358,19 @@ export default function App() {
       </aside>
     </div>
     {settingsOpen && <div className="mask-overlay" role="dialog" aria-modal="true" aria-label="PARALLAX settings"><div className="mask-dialog settings-dialog"><div className="mask-header"><div><span className="eyebrow">WORKSPACE</span><strong>Settings</strong></div><button className="mask-close" onClick={()=>setSettingsOpen(false)} aria-label="Close settings">×</button></div><label className="environment-check"><input type="checkbox" checked={autosaveEnabled} onChange={e=>setAutosaveEnabled(e.target.checked)}/> Automatically save recovery copy on this device</label><p className="environment-note">Your scene and imported artwork are saved privately in this browser using IndexedDB. Autosave helps restore your work if the tab reloads.</p><button className="wide-secondary" onClick={()=>{void clearRecovery().then(()=>alert("Local recovery copy cleared." )).catch(()=>alert("Could not clear local recovery copy."));}}>Clear local recovery copy</button><div className="mask-footer"><span>PARALLAX 2.5 · Local workspace</span><button className="mask-apply" onClick={()=>setSettingsOpen(false)}>Done</button></div></div></div>}
+    {motionStudioLayerId && layers.find(layer=>layer.id===motionStudioLayerId) && <MotionStudio
+      src={layers.find(layer=>layer.id===motionStudioLayerId)!.url}
+      name={layers.find(layer=>layer.id===motionStudioLayerId)!.name}
+      initialMotion={layers.find(layer=>layer.id===motionStudioLayerId)!.motionMap}
+      initialFreeze={layers.find(layer=>layer.id===motionStudioLayerId)!.freezeMap}
+      initialPin={layers.find(layer=>layer.id===motionStudioLayerId)!.pinMap}
+      initialSpeed={layers.find(layer=>layer.id===motionStudioLayerId)!.motionFieldSpeed??1}
+      initialStrength={layers.find(layer=>layer.id===motionStudioLayerId)!.motionStrength??.65}
+      initialMode={layers.find(layer=>layer.id===motionStudioLayerId)!.motionMode??'infinite'}
+      initialDuration={layers.find(layer=>layer.id===motionStudioLayerId)!.motionDuration??duration}
+      onApply={(motionMap,freezeMap,pinMap,speed,strength,mode,motionDuration)=>{const targetId=motionStudioLayerId;if(!targetId)return;recordHistory();setLayers(prev=>prev.map(layer=>layer.id===targetId?{...layer,motionMap,freezeMap,pinMap,motionFieldSpeed:speed,motionStrength:strength,motionMode:mode,motionDuration}:layer));setSelectedId(targetId);setMotionStudioLayerId(null);}}
+      onClose={()=>setMotionStudioLayerId(null)}
+    />}
     {maskLayerId && layers.find(layer=>layer.id===maskLayerId) && <MaskEditor src={layers.find(layer=>layer.id===maskLayerId)!.url} name={layers.find(layer=>layer.id===maskLayerId)!.name} onApply={blob=>applyMask(maskLayerId,blob)} onClose={()=>setMaskLayerId(null)}/>}
     <Library open={libraryOpen} onClose={()=>setLibraryOpen(false)} captureScene={captureLibraryScene} onOpenScene={(payload)=>{const file=new File([JSON.stringify(payload)],(payload.projectName||'saved-scene')+'.parallax.json',{type:'application/json'});void loadProject(file);setLibraryOpen(false);}}/>
     <input ref={fileRef} type="file" accept="image/*,video/mp4,video/webm,video/quicktime" multiple hidden onChange={e=>{importFiles(e.target.files);e.target.value='';}}/><input ref={slotFileRef} type="file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden onChange={e=>{const file=e.target.files?.[0];if(file&&pendingSlot!==null)uploadToSlot(pendingSlot,file);setPendingSlot(null);e.target.value='';}}/><input ref={projectFileRef} type="file" accept=".json,.parallax.json,application/json" hidden onChange={e=>{const file=e.target.files?.[0];if(file)void loadProject(file);e.target.value='';}}/>
