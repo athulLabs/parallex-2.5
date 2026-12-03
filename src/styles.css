@@ -962,3 +962,5 @@ html, body, #root { width:100%; max-width:100%; overflow-x:hidden; }
 .lyrics-control-grid label{min-width:0}
 .lyrics-control-grid input[type=color]{width:100%;height:34px;padding:3px}
 .text-editor-card select{max-width:100%}
+
+.lyrics-timeline-tools{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:8px;border:1px solid #343044;border-radius:8px;background:#111019}.lyrics-timeline-tools button{min-height:34px;border:1px solid #66518e;border-radius:6px;background:#211a30;color:#e8ddff;font-size:10px;font-weight:650;padding:6px}.lyrics-timeline-tools small{grid-column:1/-1;color:#a49ab9;font-size:10px;line-height:1.4}
