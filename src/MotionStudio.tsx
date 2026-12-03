@@ -30,7 +30,7 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
  },[src,initialMotion,initialFreeze]);
  const dims=()=>({w:motionRef.current?.width??0,h:motionRef.current?.height??0});
  const drawOverlay=()=>{
-  const out=overlayRef.current,m=motionRef.current,f=freezeRef.current;if(!out||!m||!f)return;
+  const out=overlayRef.current,m=motionRef.current,f=freezeRef.current,p=pinRef.current;if(!out||!m||!f||!p)return;
   const ctx=out.getContext('2d');if(!ctx)return;ctx.clearRect(0,0,out.width,out.height);
   if(tool==='motion'){ctx.globalAlpha=.58;ctx.drawImage(m,0,0);ctx.globalAlpha=1;}
   if(tool==='freeze'){ctx.globalAlpha=.42;ctx.drawImage(f,0,0);ctx.globalAlpha=1;}
@@ -42,6 +42,7 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
   const m=motionRef.current!,f=freezeRef.current!,pin=pinRef.current!,o=overlayRef.current!,radius=Math.max(2,brush*m.width/Math.max(1,o.getBoundingClientRect().width)/2);
   if(tool==='erase'){[m,f,pin].forEach(c=>{const q=c.getContext('2d')!;q.save();q.globalCompositeOperation='destination-out';q.beginPath();q.arc(x,y,radius,0,Math.PI*2);q.fill();q.restore();});}
   else if(tool==='freeze'){const q=f.getContext('2d')!;q.fillStyle='rgba(255,255,255,1)';q.beginPath();q.arc(x,y,radius,0,Math.PI*2);q.fill();}
+  else if(tool==='pin'){const q=pin.getContext('2d')!;q.fillStyle='rgba(255,255,255,1)';q.beginPath();q.arc(x,y,Math.max(6,radius*.35),0,Math.PI*2);q.fill();}
   else{const q=m.getContext('2d')!;const r=Math.round((dx*.5+.5)*255),g=Math.round((dy*.5+.5)*255);const grad=q.createRadialGradient(x,y,Math.max(1,radius*.08),x,y,radius);grad.addColorStop(0,'rgba('+r+','+g+',255,1)');grad.addColorStop(.72,'rgba('+r+','+g+',255,.9)');grad.addColorStop(1,'rgba('+r+','+g+',255,0)');q.fillStyle=grad;q.beginPath();q.arc(x,y,radius,0,Math.PI*2);q.fill();}
   drawOverlay();
  };
@@ -56,11 +57,11 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
   const src=document.createElement('canvas');src.width=sw;src.height=sh;const sc=src.getContext('2d',{willReadFrequently:true})!;sc.drawImage(image,0,0,sw,sh);
   const base=sc.getImageData(0,0,sw,sh),mc=document.createElement('canvas');mc.width=sw;mc.height=sh;const mx=mc.getContext('2d',{willReadFrequently:true})!;mx.drawImage(m,0,0,sw,sh);const map=mx.getImageData(0,0,sw,sh).data;
   const fc=document.createElement('canvas');fc.width=sw;fc.height=sh;const fx=fc.getContext('2d',{willReadFrequently:true})!;fx.drawImage(f,0,0,sw,sh);const frozen=fx.getImageData(0,0,sw,sh).data;const pc=document.createElement('canvas');pc.width=sw;pc.height=sh;const px=pc.getContext('2d',{willReadFrequently:true})!;px.drawImage(pinRef.current!,0,0,sw,sh);const pinned=px.getImageData(0,0,sw,sh).data;
-  const result=new ImageData(sw,sh),t=time/1000,amp=strength*18*scale;
+  const result=new ImageData(sw,sh),t=time/1000,phase=((t*speed)%Math.max(.1,motionDuration))/Math.max(.1,motionDuration),osc=mode==='boomerang'?Math.sin(phase*Math.PI):Math.sin(phase*Math.PI*2),amp=strength*18*scale;
   for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){const i=(y*sw+x)*4,paint=map[i+2]/255,locked=Math.max(frozen[i+3]/255,pinned[i+3]/255),dx=map[i]/127.5-1,dy=map[i+1]/127.5-1,wave=osc,shift=paint*(1-locked)*wave*amp,px=Math.max(0,Math.min(sw-1,Math.round(x-dx*shift))),py=Math.max(0,Math.min(sh-1,Math.round(y-dy*shift))),p=(py*sw+px)*4;result.data[i]=base.data[p];result.data[i+1]=base.data[p+1];result.data[i+2]=base.data[p+2];result.data[i+3]=base.data[p+3];}
   sc.putImageData(result,0,0);const ctx=out.getContext('2d');if(ctx){ctx.clearRect(0,0,w,h);ctx.drawImage(src,0,0,w,h);}
  };
- useEffect(()=>{if(!ready||!playing)return;let active=true;const tick=(time:number)=>{if(!active)return;if(time-lastFrame.current>45){renderFrame(time);lastFrame.current=time;}raf.current=requestAnimationFrame(tick);};raf.current=requestAnimationFrame(tick);return()=>{active=false;cancelAnimationFrame(raf.current);};},[ready,playing,speed,strength]);
+ useEffect(()=>{if(!ready||!playing)return;lastFrame.current=0;let active=true;const tick=(time:number)=>{if(!active)return;if(time-lastFrame.current>45){renderFrame(time);lastFrame.current=time;}raf.current=requestAnimationFrame(tick);};raf.current=requestAnimationFrame(tick);return()=>{active=false;cancelAnimationFrame(raf.current);};},[ready,playing,speed,strength]);
  useEffect(()=>{drawOverlay();},[ready,tool,playing]);
  const apply=()=>{if(!ready)return;onApply(motionRef.current!.toDataURL('image/png'),freezeRef.current!.toDataURL('image/png'),pinRef.current!.toDataURL('image/png'),speed,strength,mode,motionDuration);};
  const togglePreview=()=>{if(playing){setPlaying(false);setHint('Preview stopped. Your painted maps are preserved.');}else{setPlaying(true);setHint('Preview is running. Stop it to continue painting.');}};
