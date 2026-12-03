@@ -707,10 +707,11 @@ export default function App() {
   const selectedKeyframe = keyframes.find(frame=>frame.id===selectedKeyframeId) ?? null;
   const selectedFx:LayerFx={...DEFAULT_LAYER_FX,...(selected?.fx||{})};
   const updateSelectedFx=(patch:Partial<LayerFx>)=>{if(selected)updateSelected({fx:{...DEFAULT_LAYER_FX,...(selected.fx||{}),...patch}});};
-  const applyLayerAnimationPreset=(preset:'fade'|'zoom'|'slide'|'float'|'rotate'|'pulse'|'shake')=>{
+  const applyLayerAnimationPreset=(preset:'fade'|'zoom'|'slide'|'float'|'rotate'|'pulse'|'shake'|'boomerang')=>{
     if(!selected)return;recordHistory();
-    const startTime=Math.min(Math.max(0,playhead),Math.max(0,duration-1));
-    const endTime=Math.min(duration,startTime+Math.min(2,Math.max(.5,duration-startTime)));
+    const startTime=Math.min(Math.max(0,playhead),Math.max(0,duration-.1));
+    const endTime=Math.max(startTime+.1,duration);
+    const midTime=startTime+(endTime-startTime)*.5;
     const base:Transform={x:selected.x,y:selected.y,z:selected.z,scale:selected.scale,scaleX:selected.scaleX??1,scaleY:selected.scaleY??1,scaleZ:selected.scaleZ??1,rotation:selected.rotation,opacity:selected.opacity};
     const from={...base},to={...base};
     if(preset==='fade'){from.opacity=0;to.opacity=base.opacity;}
@@ -720,7 +721,15 @@ export default function App() {
     if(preset==='rotate'){from.rotation=base.rotation-22;to.rotation=base.rotation+22;}
     if(preset==='pulse'){from.scale=base.scale*.82;to.scale=base.scale*1.12;}
     if(preset==='shake'){from.rotation=base.rotation-7;to.rotation=base.rotation+7;}
+    if(preset==='boomerang'){from.x=base.x-1.1;from.y=base.y-.25;to.x=base.x;to.y=base.y;}
     const first=makeFrame(startTime,animatedLayers,animatedCamera),last=makeFrame(endTime,animatedLayers,animatedCamera);
+    if(preset==='boomerang'){
+      const middle=makeFrame(midTime,animatedLayers,animatedCamera);
+      middle.layers={[selected.id]:{...base,x:base.x+1.1,y:base.y+.25}};
+      first.layers={[selected.id]:from};last.layers={[selected.id]:to;
+      setKeyframes(prev=>{const frames=[first,middle,last];const merged=frames.map(frame=>{const old=prev.find(item=>Math.abs(item.time-frame.time)<.015);return old?{...old,layers:{...old.layers,...frame.layers}}:frame;});return [...prev.filter(item=>frames.every(frame=>Math.abs(item.time-frame.time)>.015)),...merged].sort((x,y)=>x.time-y.time);});
+      setSelectedKeyframeId(last.id);setPlayhead(startTime);setPlaying(false);setLiveEditTime(null);return;
+    }
     first.layers={[selected.id]:from};last.layers={[selected.id]:to};
     setKeyframes(prev=>{const merge=(frame:Keyframe)=>{const old=prev.find(item=>Math.abs(item.time-frame.time)<.015);return old?{...old,layers:{...old.layers,[selected.id]:frame.layers[selected.id]}}:frame;};return [...prev.filter(item=>Math.abs(item.time-first.time)>.015&&Math.abs(item.time-last.time)>.015),merge(first),merge(last)].sort((x,y)=>x.time-y.time);});
     setSelectedKeyframeId(last.id);setPlayhead(startTime);setPlaying(false);setLiveEditTime(null);
@@ -1204,6 +1213,12 @@ export default function App() {
           </>}
         </div> : tab==='animation' ? <div className="properties-panel layer-animation-editor">
           <div className="panel-heading"><div><span className="eyebrow">LAYER WORKSPACE</span><strong>Layer Animation</strong></div><span className="animation-duration">{duration.toFixed(1)}s</span></div>
+          <div className="motion-flow-panel">
+            <div className="motion-flow-title"><strong>ADVANCED MOTION FLOW</strong><small>Presets span the remaining scene duration ({Math.max(0,duration-playhead).toFixed(1)}s).</small></div>
+            <div className="motion-flow-grid">
+              {([['fade','Fade'],['zoom','Zoom'],['slide','Slide'],['float','Float'],['rotate','Rotate'],['pulse','Pulse'],['shake','Shake'],['boomerang','Boomerang']] as ['fade'|'zoom'|'slide'|'float'|'rotate'|'pulse'|'shake'|'boomerang',string][]).map(([id,label])=><button type="button" key={id} disabled={!selected} onClick={()=>applyLayerAnimationPreset(id)}><b>{label}</b><small>{id==='boomerang'?'OUT → BACK':'FULL LENGTH'}</small></button>)}
+            </div>
+          </div>
           <div className="animation-selected">
             <span className={'track-kind '+(selected?.isVideo?'video':'image')}>{selected?.isVideo?<Film size={14}/>:<ImageIcon size={14}/>}</span>
             <div><b>{selected?.name??'No layer selected'}</b><small>{selected ? 'Editing independent layer motion' : 'Choose a layer to animate'}</small></div>
