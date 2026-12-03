@@ -21,21 +21,21 @@ type Layer = {
   x: number; y: number; z: number; scale: number; scaleX?: number; scaleY?: number; scaleZ?: number; rotation: number;
   visible: boolean; locked: boolean; opacity: number; width: number; height: number; isVideo?: boolean;
   motionX?: number; motionY?: number; motionRotation?: number; motionSpeed?: number; slot?: number;
-  textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; fx?:LayerFx;
+  textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; textLetterSpacing?: number; textLineSpacing?: number; textShadowColor?: string; textShadowBlur?: number; textShadowY?: number; textGradientStart?: string; textGradientEnd?: string; fx?:LayerFx;
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
-const renderTextArtwork = (text:string,font:string,size:number,color:string,bold:boolean,italic:boolean,align:'left'|'center'|'right',stroke:string,strokeWidth:number) => {
-  const canvas=document.createElement('canvas'); canvas.width=1600; canvas.height=600;
+const renderTextArtwork = (text:string,font:string,size:number,color:string,bold:boolean,italic:boolean,align:'left'|'center'|'right',stroke:string,strokeWidth:number,letterSpacing=0,lineSpacing=1.15,shadowColor='transparent',shadowBlur=0,shadowY=0,gradientStart='',gradientEnd='') => {
+  const canvas=document.createElement('canvas'); canvas.width=2400; canvas.height=1200;
   const ctx=canvas.getContext('2d')!;
-  ctx.clearRect(0,0,canvas.width,canvas.height);
-  ctx.textAlign=align; ctx.textBaseline='middle';
-  ctx.font=`${italic?'italic ':''}${bold?'700 ':'400 '}${size*2}px "${font}"`;
-  ctx.lineJoin='round'; ctx.lineWidth=strokeWidth*2;
-  const x=align==='left'?70:align==='right'?1530:800;
-  const lines=text.split('\\n').slice(0,4), lineHeight=size*2.25;
-  const startY=300-((lines.length-1)*lineHeight)/2;
-  lines.forEach((line,index)=>{if(stroke&&strokeWidth>0){ctx.strokeStyle=stroke;ctx.strokeText(line,x,startY+index*lineHeight,1460);}ctx.fillStyle=color;ctx.fillText(line,x,startY+index*lineHeight,1460);});
-  return canvas.toDataURL('image/png');
+  ctx.clearRect(0,0,canvas.width,canvas.height); ctx.textAlign=align; ctx.textBaseline='middle';
+  ctx.font=(italic?'italic ':'')+(bold?'700 ':'400 ')+(size*2)+'px "'+font+'"';
+  ctx.lineJoin='round'; ctx.lineWidth=strokeWidth*2; ctx.shadowColor=shadowColor; ctx.shadowBlur=shadowBlur*2; ctx.shadowOffsetY=shadowY*2;
+  const x=align==='left'?100:align==='right'?2300:1200;
+  const lines=text.split(/\r?\n/).slice(0,8), lineHeight=size*2.25*lineSpacing, startY=600-((lines.length-1)*lineHeight)/2;
+  const fill=gradientStart&&gradientEnd?ctx.createLinearGradient(0,0,0,1200):null; if(fill){fill.addColorStop(0,gradientStart);fill.addColorStop(1,gradientEnd);}
+  const spaced=ctx as CanvasRenderingContext2D & {letterSpacing?:string}; if('letterSpacing' in spaced) spaced.letterSpacing=(letterSpacing*2)+'px';
+  lines.forEach((line,index)=>{const y=startY+index*lineHeight;if(stroke&&strokeWidth>0){ctx.strokeStyle=stroke;ctx.strokeText(line,x,y,2200);}ctx.fillStyle=fill??color;ctx.fillText(line,x,y,2200);});
+  ctx.shadowColor='transparent';ctx.shadowBlur=0;ctx.shadowOffsetY=0; return canvas.toDataURL('image/png');
 };
 const BOARD_H = 7.2;
 const ASPECT_RATIOS:Record<string,number> = {'9:16':9/16,'16:9':16/9,'1:1':1,'4:5':4/5,'3:4':3/4};
@@ -745,13 +745,13 @@ export default function App() {
     recordHistory();
     const text='Your Text';
     const font='Arial', size=96, color='#ffffff';
-    const layer:Layer={id:uid(),name:'Text',fileName:'text-layer.png',url:renderTextArtwork(text,font,size,color,true,false,'center','#000000',0),...getLayerSpawnPosition(layers.length*.02),z:layers.length*.02,scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1,textContent:text,textFont:font,textSize:size,textColor:color,textBold:true,textItalic:false,textAlign:'center',textStroke:'#000000',textStrokeWidth:0};
+    const layer:Layer={id:uid(),name:'Text',fileName:'text-layer.png',url:renderTextArtwork(text,font,size,color,true,false,'center','#000000',0),...getLayerSpawnPosition(layers.length*.02),z:layers.length*.02,scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1,textContent:text,textFont:font,textSize:size,textColor:color,textBold:true,textItalic:false,textAlign:'center',textStroke:'#000000',textStrokeWidth:0,textLetterSpacing:0,textLineSpacing:1.15,textShadowColor:'#000000',textShadowBlur:0,textShadowY:4,textGradientStart:'',textGradientEnd:''};
     setLayers(prev=>[...prev,layer]);setSelectedId(layer.id);setTab('properties');
   };
   const updateTextLayer = (patch:Partial<Layer>) => {
     if(!selected?.textContent && selected?.textContent!=='')return;
     const next={...selected,...patch};
-    const url=renderTextArtwork(next.textContent??'Text',next.textFont??'Arial',next.textSize??96,next.textColor??'#ffffff',next.textBold??false,next.textItalic??false,next.textAlign??'center',next.textStroke??'#000000',next.textStrokeWidth??0);
+    const url=renderTextArtwork(next.textContent??'Text',next.textFont??'Arial',next.textSize??96,next.textColor??'#ffffff',next.textBold??false,next.textItalic??false,next.textAlign??'center',next.textStroke??'#000000',next.textStrokeWidth??0,next.textLetterSpacing??0,next.textLineSpacing??1.15,next.textShadowColor??'transparent',next.textShadowBlur??0,next.textShadowY??0,next.textGradientStart??'',next.textGradientEnd??'');
     updateLayer(selected.id,{...patch,url});
   };
   const importFiles = (files: FileList | null) => {
@@ -1239,9 +1239,15 @@ export default function App() {
           {selected.textContent!==undefined && <section className="text-editor-card">
             <div className="world-divider"><span>TEXT EDITOR</span></div>
             <label>Text<textarea rows={3} value={selected.textContent} onChange={e=>updateTextLayer({textContent:e.target.value})} placeholder="Type your text"/></label>
-            <label>Font<select value={selected.textFont??'Arial'} onChange={e=>updateTextLayer({textFont:e.target.value})}><option>Arial</option><option>Georgia</option><option>Times New Roman</option><option>Verdana</option><option>Trebuchet MS</option><option>Courier New</option></select></label>
-            <label>Size <b>{selected.textSize??96}px</b><input type="range" min="24" max="180" step="2" value={selected.textSize??96} onChange={e=>updateTextLayer({textSize:+e.target.value})}/></label>
+            <div className="lyrics-studio-heading"><div><strong>LYRICS STUDIO</strong><small>Typography · spacing · finish</small></div><span>PRO</span></div>
+            <label>Typeface<select value={selected.textFont??'Arial'} onChange={e=>updateTextLayer({textFont:e.target.value})}>{['Arial','Helvetica','Avenir','Futura','Montserrat','Poppins','Inter','Roboto','Oswald','Bebas Neue','Anton','Georgia','Baskerville','Palatino','Garamond','Didot','Bodoni','Times New Roman','Cormorant Garamond','Playfair Display','Cinzel','Libre Baskerville','Lora','Merriweather','Verdana','Trebuchet MS','Courier New','Impact','Gill Sans','Franklin Gothic Medium'].map(font=><option key={font}>{font}</option>)}</select></label>
+            <label>Size <b>{selected.textSize??96}px</b><input type="range" min="24" max="220" step="2" value={selected.textSize??96} onChange={e=>updateTextLayer({textSize:+e.target.value})}/></label>
             <label>Text colour <input type="color" value={selected.textColor??'#ffffff'} onChange={e=>updateTextLayer({textColor:e.target.value})}/></label>
+            <label>Letter spacing <b>{selected.textLetterSpacing??0}px</b><input type="range" min="-4" max="24" step=".5" value={selected.textLetterSpacing??0} onChange={e=>updateTextLayer({textLetterSpacing:+e.target.value})}/></label>
+            <label>Line spacing <b>{(selected.textLineSpacing??1.15).toFixed(2)}×</b><input type="range" min=".75" max="2" step=".05" value={selected.textLineSpacing??1.15} onChange={e=>updateTextLayer({textLineSpacing:+e.target.value})}/></label>
+            <div className="lyrics-control-grid"><label>Gradient start<input type="color" value={selected.textGradientStart||'#ffffff'} onChange={e=>updateTextLayer({textGradientStart:e.target.value,textGradientEnd:selected.textGradientEnd||'#bca5ff'})}/></label><label>Gradient end<input type="color" value={selected.textGradientEnd||'#bca5ff'} onChange={e=>updateTextLayer({textGradientStart:selected.textGradientStart||'#ffffff',textGradientEnd:e.target.value})}/></label></div>
+            <label>Shadow colour <input type="color" value={selected.textShadowColor??'#000000'} onChange={e=>updateTextLayer({textShadowColor:e.target.value})}/></label>
+            <label>Shadow blur <b>{selected.textShadowBlur??0}</b><input type="range" min="0" max="40" step="1" value={selected.textShadowBlur??0} onChange={e=>updateTextLayer({textShadowBlur:+e.target.value})}/></label>
             <div className="text-style-row"><button type="button" className={selected.textBold?'selected':''} onClick={()=>updateTextLayer({textBold:!selected.textBold})}><b>B</b></button><button type="button" className={selected.textItalic?'selected':''} onClick={()=>updateTextLayer({textItalic:!selected.textItalic})}><i>I</i></button><select value={selected.textAlign??'center'} onChange={e=>updateTextLayer({textAlign:e.target.value as 'left'|'center'|'right'})}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></div>
             <label>Outline colour <input type="color" value={selected.textStroke??'#000000'} onChange={e=>updateTextLayer({textStroke:e.target.value})}/></label>
             <label>Outline width <b>{selected.textStrokeWidth??0}</b><input type="range" min="0" max="12" step="1" value={selected.textStrokeWidth??0} onChange={e=>updateTextLayer({textStrokeWidth:+e.target.value})}/></label>
