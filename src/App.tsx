@@ -1371,7 +1371,7 @@ export default function App() {
       initialMode={layers.find(layer=>layer.id===motionStudioLayerId)!.motionMode??'infinite'}
       initialDuration={layers.find(layer=>layer.id===motionStudioLayerId)!.motionDuration??duration}
       initialMotionLength={layers.find(layer=>layer.id===motionStudioLayerId)!.motionLength??50}
-      onApply={(motionMap,freezeMap,pinMap,speed,strength,mode,motionDuration,motionLength)=>{const targetId=motionStudioLayerId;if(!targetId)return;recordHistory();setLayers(prev=>prev.map(layer=>layer.id===targetId?{...layer,motionMap,freezeMap,pinMap,motionFieldSpeed:speed,motionStrength:strength,motionMode:mode,motionDuration,motionLength}:layer));setSelectedId(targetId);setMotionStudioLayerId(null);}}
+      onApply={(motionMap,freezeMap,pinMap,speed,strength,mode,motionDuration,motionLength)=>{const targetId=motionStudioLayerId;if(!targetId)return;recordHistory();setLayers(prev=>prev.map(layer=>layer.id===targetId?{...layer,motionMap,freezeMap,pinMap,motionFieldSpeed:speed,motionStrength:strength,motionMode:mode,motionDuration,motionLength}:layer));setDuration(current=>Math.max(current,motionDuration));setSelectedId(targetId);setMotionStudioLayerId(null);}}
       onClose={()=>setMotionStudioLayerId(null)}
     />}
     {maskLayerId && layers.find(layer=>layer.id===maskLayerId) && <MaskEditor src={layers.find(layer=>layer.id===maskLayerId)!.url} name={layers.find(layer=>layer.id===maskLayerId)!.name} onApply={blob=>applyMask(maskLayerId,blob)} onClose={()=>setMaskLayerId(null)}/>}
