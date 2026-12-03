@@ -1,0 +1,82 @@
+import {useEffect,useRef,useState} from 'react';
+import type {PointerEvent as ReactPointerEvent} from 'react';
+import {ArrowUpRight,Eraser,Lock,Pin,Hand,RotateCcw,Undo2,X,Check,Play,Pause,ZoomIn,ZoomOut,Maximize2} from 'lucide-react';
+
+type Props={src:string;name:string;initialMotion?:string;initialFreeze?:string;initialSpeed?:number;initialStrength?:number;initialPin?:string;initialMode?:'boomerang'|'infinite';initialDuration?:number;onApply:(motionMap:string,freezeMap:string,pinMap:string,speed:number,strength:number,mode:'boomerang'|'infinite',duration:number)=>void;onClose:()=>void};
+type Snapshot={motion:string;freeze:string;pin:string};
+type Tool='motion'|'freeze'|'pin'|'erase'|'pan';
+
+export default function MotionStudio({src,name,initialMotion,initialFreeze,initialSpeed=1,initialStrength=.65,onApply,onClose}:Props){
+ const imageRef=useRef<HTMLImageElement|null>(null);
+ const motionRef=useRef<HTMLCanvasElement|null>(null);
+ const freezeRef=useRef<HTMLCanvasElement|null>(null);\n const pinRef=useRef<HTMLCanvasElement|null>(null);
+ const overlayRef=useRef<HTMLCanvasElement|null>(null);
+ const inputRef=useRef<HTMLCanvasElement|null>(null);
+ const previewRef=useRef<HTMLCanvasElement|null>(null);
+ const drawing=useRef(false),last=useRef<{x:number;y:number}|null>(null),history=useRef<Snapshot[]>([]),raf=useRef(0),lastFrame=useRef(0);
+ const [ready,setReady]=useState(false),[tool,setTool]=useState<Tool>('motion'),[brush,setBrush]=useState(36),[speed,setSpeed]=useState(initialSpeed),[strength,setStrength]=useState(initialStrength),[playing,setPlaying]=useState(false),[zoom,setZoom]=useState(1),[mode,setMode]=useState<'boomerang'|'infinite'>(initialMode??'infinite'),[motionDuration,setMotionDuration]=useState(initialDuration??10),[undoCount,setUndoCount]=useState(0),[hint,setHint]=useState('Drag across the image to paint a direction.');
+ useEffect(()=>{
+  let cancelled=false;setReady(false);setPlaying(false);
+  const image=new Image();image.onload=()=>{
+   if(cancelled)return;imageRef.current=image;
+   const w=image.naturalWidth,h=image.naturalHeight;
+   [motionRef.current,freezeRef.current,pinRef.current,overlayRef.current,previewRef.current,inputRef.current].forEach(c=>{if(c){c.width=w;c.height=h;}});
+   const load=(url:string|undefined,target:HTMLCanvasElement|null)=>{if(!url||!target)return;const map=new Image();map.onload=()=>{if(!cancelled)target.getContext('2d')?.drawImage(map,0,0,w,h);};map.src=url;};
+   load(initialMotion,motionRef.current);load(initialFreeze,freezeRef.current);load(initialPin,pinRef.current);
+   setReady(true);
+  };image.onerror=()=>setHint('Could not load this layer image.');image.src=src;
+  return()=>{cancelled=true;cancelAnimationFrame(raf.current);};
+ },[src,initialMotion,initialFreeze]);
+ const dims=()=>({w:motionRef.current?.width??0,h:motionRef.current?.height??0});
+ const drawOverlay=()=>{
+  const out=overlayRef.current,m=motionRef.current,f=freezeRef.current;if(!out||!m||!f)return;
+  const ctx=out.getContext('2d');if(!ctx)return;ctx.clearRect(0,0,out.width,out.height);
+  if(tool==='motion'){ctx.globalAlpha=.58;ctx.drawImage(m,0,0);ctx.globalAlpha=1;}
+  if(tool==='freeze'){ctx.globalAlpha=.42;ctx.drawImage(f,0,0);ctx.globalAlpha=1;}\n  if(tool==='pin'){ctx.globalAlpha=.9;ctx.drawImage(p,0,0);ctx.globalAlpha=1;}
+ };
+ const save=()=>{const m=motionRef.current,f=freezeRef.current;if(!m||!f)return;history.current=[...history.current.slice(-19),{motion:m.toDataURL('image/png'),freeze:f.toDataURL('image/png'),pin:pinRef.current!.toDataURL('image/png')}];setUndoCount(history.current.length);};
+ const position=(e:ReactPointerEvent<HTMLCanvasElement>)=>{const c=inputRef.current!,r=c.getBoundingClientRect();return{x:Math.max(0,Math.min(c.width,(e.clientX-r.left)*c.width/r.width)),y:Math.max(0,Math.min(c.height,(e.clientY-r.top)*c.height/r.height))};};
+ const stamp=(x:number,y:number,dx:number,dy:number)=>{
+  const m=motionRef.current!,f=freezeRef.current!,pin=pinRef.current!,o=overlayRef.current!,radius=Math.max(2,brush*m.width/Math.max(1,o.getBoundingClientRect().width)/2);
+  if(tool==='erase'){[m,f,pin].forEach(c=>{const q=c.getContext('2d')!;q.save();q.globalCompositeOperation='destination-out';q.beginPath();q.arc(x,y,radius,0,Math.PI*2);q.fill();q.restore();});}
+  else if(tool==='freeze'){const q=f.getContext('2d')!;q.fillStyle='rgba(255,255,255,1)';q.beginPath();q.arc(x,y,radius,0,Math.PI*2);q.fill();}
+  else{const q=m.getContext('2d')!;const r=Math.round((dx*.5+.5)*255),g=Math.round((dy*.5+.5)*255);const grad=q.createRadialGradient(x,y,Math.max(1,radius*.08),x,y,radius);grad.addColorStop(0,'rgba('+r+','+g+',255,1)');grad.addColorStop(.72,'rgba('+r+','+g+',255,.9)');grad.addColorStop(1,'rgba('+r+','+g+',255,0)');q.fillStyle=grad;q.beginPath();q.arc(x,y,radius,0,Math.PI*2);q.fill();}
+  drawOverlay();
+ };
+ const down=(e:ReactPointerEvent<HTMLCanvasElement>)=>{if(!ready||tool==='pan')return;e.preventDefault();e.stopPropagation();try{e.currentTarget.setPointerCapture(e.pointerId);}catch{}save();drawing.current=true;last.current=position(e);stamp(last.current.x,last.current.y,0,-1);};
+ const move=(e:ReactPointerEvent<HTMLCanvasElement>)=>{if(!drawing.current)return;e.preventDefault();const p=position(e),a=last.current??p,dx=p.x-a.x,dy=p.y-a.y,len=Math.hypot(dx,dy),steps=Math.max(1,Math.ceil(len/Math.max(1,brush*.045)));for(let i=1;i<=steps;i++){const t=i/steps;stamp(a.x+dx*t,a.y+dy*t,len?dx/len:0,len?dy/len:-1);}last.current=p;};
+ const end=(e?:ReactPointerEvent<HTMLCanvasElement>)=>{if(!drawing.current)return;drawing.current=false;last.current=null;if(e){try{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}catch{}}setHint('Stroke saved. Paint another direction or preview.');};
+ const undo=()=>{const s=history.current.pop();if(!s)return;const restore=(url:string,c:HTMLCanvasElement|null)=>{if(!c)return;const im=new Image();im.onload=()=>c.getContext('2d')?.drawImage(im,0,0,c.width,c.height);im.src=url;};restore(s.motion,motionRef.current);restore(s.freeze,freezeRef.current);restore(s.pin,pinRef.current);setUndoCount(history.current.length);drawOverlay();};
+ const clear=()=>{if(!ready)return;save();[motionRef.current,freezeRef.current,pinRef.current].forEach(c=>c?.getContext('2d')?.clearRect(0,0,c.width,c.height));drawOverlay();setHint('Paint maps cleared.');};
+ const renderFrame=(time:number)=>{
+  const image=imageRef.current,m=motionRef.current,f=freezeRef.current,out=previewRef.current;if(!image||!m||!f||!out)return;
+  const w=image.naturalWidth,h=image.naturalHeight,scale=Math.min(1,Math.sqrt(360000/(w*h))),sw=Math.max(1,Math.round(w*scale)),sh=Math.max(1,Math.round(h*scale));
+  const src=document.createElement('canvas');src.width=sw;src.height=sh;const sc=src.getContext('2d',{willReadFrequently:true})!;sc.drawImage(image,0,0,sw,sh);
+  const base=sc.getImageData(0,0,sw,sh),mc=document.createElement('canvas');mc.width=sw;mc.height=sh;const mx=mc.getContext('2d',{willReadFrequently:true})!;mx.drawImage(m,0,0,sw,sh);const map=mx.getImageData(0,0,sw,sh).data;
+  const fc=document.createElement('canvas');fc.width=sw;fc.height=sh;const fx=fc.getContext('2d',{willReadFrequently:true})!;fx.drawImage(f,0,0,sw,sh);const frozen=fx.getImageData(0,0,sw,sh).data;const pc=document.createElement('canvas');pc.width=sw;pc.height=sh;const px=pc.getContext('2d',{willReadFrequently:true})!;px.drawImage(pinRef.current!,0,0,sw,sh);const pinned=px.getImageData(0,0,sw,sh).data;
+  const result=new ImageData(sw,sh),t=time/1000,amp=strength*18*scale;
+  for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){const i=(y*sw+x)*4,paint=map[i+2]/255,locked=Math.max(frozen[i+3]/255,pinned[i+3]/255),dx=map[i]/127.5-1,dy=map[i+1]/127.5-1,wave=osc*Math.sin(t*speed+(x/sw*dx+y/sh*dy)*10),shift=paint*(1-locked)*wave*amp,px=Math.max(0,Math.min(sw-1,Math.round(x-dx*shift))),py=Math.max(0,Math.min(sh-1,Math.round(y-dy*shift))),p=(py*sw+px)*4;result.data[i]=base.data[p];result.data[i+1]=base.data[p+1];result.data[i+2]=base.data[p+2];result.data[i+3]=base.data[p+3];}
+  sc.putImageData(result,0,0);const ctx=out.getContext('2d');if(ctx){ctx.clearRect(0,0,w,h);ctx.drawImage(src,0,0,w,h);}
+ };
+ useEffect(()=>{if(!ready||!playing)return;let active=true;const tick=(time:number)=>{if(!active)return;if(time-lastFrame.current>45){renderFrame(time);lastFrame.current=time;}raf.current=requestAnimationFrame(tick);};raf.current=requestAnimationFrame(tick);return()=>{active=false;cancelAnimationFrame(raf.current);};},[ready,playing,speed,strength]);
+ useEffect(()=>{drawOverlay();},[ready,tool,playing]);
+ const apply=()=>{if(!ready)return;onApply(motionRef.current!.toDataURL('image/png'),freezeRef.current!.toDataURL('image/png'),pinRef.current!.toDataURL('image/png'),speed,strength,mode,motionDuration);};
+ const togglePreview=()=>{if(playing){setPlaying(false);setHint('Preview stopped. Your painted maps are preserved.');}else{setPlaying(true);setHint('Preview is running. Stop it to continue painting.');}};
+ return <div className="mask-overlay motion-overlay" role="dialog" aria-modal="true" aria-label="Motion Adder"><section className="mask-dialog motion-dialog motion-rebuild">
+  <header className="mask-header"><div><span className="eyebrow">PARALLAX · LAYER MOTION</span><strong>Motion Adder <small>{name}</small></strong></div><button type="button" className="mask-close" onClick={onClose} aria-label="Close"><X size={19}/></button></header>
+  <div className="motion-status">{hint}</div>
+  <div className="motion-zoom-row"><button type="button" aria-label="Zoom out" onClick={()=>setZoom(z=>Math.max(.5,z-.25))}><ZoomOut size={16}/></button><span>{Math.round(zoom*100)}%</span><button type="button" aria-label="Zoom in" onClick={()=>setZoom(z=>Math.min(4,z+.25))}><ZoomIn size={16}/></button><button type="button" onClick={()=>setZoom(1)}><Maximize2 size={15}/> Fit</button></div>
+  <div className="motion-canvas-wrap"><div className="motion-canvas-stack" style={{width:(zoom*100)+'%'}}>
+   {!ready&&<div className="motion-loading">Loading original image…</div>}
+   <img className="motion-source-image" src={src} draggable={false} alt="Layer being edited"/>
+   <canvas ref={previewRef} className="motion-preview-canvas"/>
+   <canvas ref={overlayRef} className="motion-overlay-canvas"/>
+   <canvas ref={motionRef} className="motion-hidden-map"/><canvas ref={freezeRef} className="motion-hidden-map"/><canvas ref={pinRef} className="motion-hidden-map"/>
+   <canvas className="motion-input-canvas" ref={inputRef} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={()=>{drawing.current=false;last.current=null;}}/>
+  </div></div>
+  <div className="motion-tool-row"><button type="button" className={tool==='motion'?'active':''} onClick={()=>{setPlaying(false);setTool('motion');setHint('Drag across the image. The stroke direction controls movement.');}}><ArrowUpRight size={16}/> Motion</button><button type="button" className={tool==='freeze'?'active':''} onClick={()=>{setPlaying(false);setTool('freeze');setHint('Paint areas that should remain still.');}}><Lock size={15}/> Freeze</button><button type="button" className={tool==='pin'?'active':''} onClick={()=>{setPlaying(false);setTool('pin');setHint('Tap or paint a pin point to anchor this area in place.');}}><Pin size={15}/> Pin</button><button type="button" className={tool==='pan'?'active':''} onClick={()=>{setPlaying(false);setTool('pan');setHint('Drag to pan around the zoomed image.');}}><Hand size={15}/> Pan</button><button type="button" className={tool==='erase'?'active':''} onClick={()=>{setPlaying(false);setTool('erase');setHint('Drag to erase motion and freeze maps.');}}><Eraser size={15}/> Erase</button><button type="button" onClick={undo} disabled={!undoCount}><Undo2 size={15}/> Undo</button><button type="button" onClick={clear} disabled={!ready}><RotateCcw size={15}/> Clear</button></div>
+  <label className="motion-slider">Brush size <b>{brush}px</b><input type="range" min="8" max="110" step="2" value={brush} onChange={e=>setBrush(+e.target.value)}/></label>
+  <div className="motion-mode-row"><label>Motion mode<select value={mode} onChange={e=>setMode(e.target.value as 'boomerang'|'infinite')}><option value="infinite">Infinite Loop</option><option value="boomerang">Boomerang</option></select></label><label>Duration <b>{motionDuration.toFixed(1)}s</b><input type="range" min="1" max="60" step="1" value={motionDuration} onChange={e=>setMotionDuration(+e.target.value)}/></label></div><div className="motion-slider-grid"><label className="motion-slider">Speed <b>{speed.toFixed(1)}×</b><input type="range" min=".2" max="3" step=".1" value={speed} onChange={e=>setSpeed(+e.target.value)}/></label><label className="motion-slider">Strength <b>{Math.round(strength*100)}%</b><input type="range" min=".05" max="1.5" step=".05" value={strength} onChange={e=>setStrength(+e.target.value)}/></label></div>
+  <footer className="mask-footer"><button type="button" className="motion-preview-btn" onClick={togglePreview} disabled={!ready}>{playing?<Pause size={15}/>:<Play size={15}/>} {playing?'Stop preview':'Preview motion'}</button><button type="button" className="mask-apply" disabled={!ready} onClick={apply}><Check size={16}/> Apply motion</button></footer>
+ </section></div>;
+}
