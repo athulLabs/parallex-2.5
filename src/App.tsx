@@ -7,7 +7,7 @@ import Library from './Library';
 import {
   Upload, Layers3, Image as ImageIcon, Move3D, SlidersHorizontal, Eye, EyeOff,
   Lock, Unlock, Trash2, Copy, Plus, Play, Undo2, Redo2, Maximize2, Download, FolderOpen,
-  ZoomIn, ZoomOut, RotateCcw, Film, Settings2, Scan, Pause, CircleDot, SkipBack, Camera, KeyRound, Sparkles
+  ZoomIn, ZoomOut, ArrowUpRight, RotateCcw, Film, Settings2, Scan, Pause, CircleDot, SkipBack, Camera, KeyRound, Sparkles
 , Waves, Wind} from 'lucide-react';
 
 type Transform = { x:number; y:number; z:number; scale:number; scaleX?:number; scaleY?:number; scaleZ?:number; rotation:number; opacity:number };
@@ -231,7 +231,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         if(source){const texture=new THREE.TextureLoader().load(source);texture.colorSpace=THREE.NoColorSpace;texture.flipY=false;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;mesh.userData[key+'Texture']=texture;uniforms[uniform].value=texture;}else{mesh.userData[key+'Texture']=null;uniforms[uniform].value=null;}
       };
       load('motionMap','uMotionMap');load('freezeMap','uFreezeMap');load('pinMap','uPinMap');
-      uniforms.uMotionTime.value=time;uniforms.uMotionSpeed.value=layer.motionFieldSpeed??1;uniforms.uMotionStrength.value=layer.motionStrength??.65;uniforms.uMotionDuration.value=layer.motionDuration??10;uniforms.uMotionMode.value=layer.motionMode==='boomerang'?1:0;
+      uniforms.uMotionTime.value=time;uniforms.uMotionSpeed.value=layer.motionFieldSpeed??1;uniforms.uMotionStrength.value=layer.motionStrength??.65;uniforms.uMotionDuration.value=layer.motionDuration??10;uniforms.uMotionMode.value=layer.motionMode==='boomerang'?1:0;uniforms.uMotionEnabled.value=layer.motionMap?1:0;
     };
     const renderExportFrame = (frameLayers:Layer[], frameCamera:CameraTransform, time:number) => {
       applyCameraFraming(camera, frameCamera);
@@ -417,19 +417,21 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       if (!mesh) {
         const material = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false });
         material.onBeforeCompile=(shader)=>{
-          Object.assign(shader.uniforms,{uFxFilter:{value:0},uFxAmount:{value:1},uFxBrightness:{value:1},uFxContrast:{value:1},uFxSaturation:{value:1},uFxWarmth:{value:0},uFxGlow:{value:0},uFxBlur:{value:0},uFxGrain:{value:0},uFxVignette:{value:0},uFxGlitch:{value:0},uFxRgb:{value:0},uMotionMap:{value:null},uFreezeMap:{value:null},uPinMap:{value:null},uMotionTime:{value:0},uMotionSpeed:{value:1},uMotionStrength:{value:.65},uMotionDuration:{value:10},uMotionMode:{value:0}});
+          Object.assign(shader.uniforms,{uFxFilter:{value:0},uFxAmount:{value:1},uFxBrightness:{value:1},uFxContrast:{value:1},uFxSaturation:{value:1},uFxWarmth:{value:0},uFxGlow:{value:0},uFxBlur:{value:0},uFxGrain:{value:0},uFxVignette:{value:0},uFxGlitch:{value:0},uFxRgb:{value:0},uMotionMap:{value:null},uFreezeMap:{value:null},uPinMap:{value:null},uMotionTime:{value:0},uMotionSpeed:{value:1},uMotionStrength:{value:.65},uMotionDuration:{value:10},uMotionMode:{value:0},uMotionEnabled:{value:0}});
           mesh!.userData.fxUniforms=shader.uniforms;
-          shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform int uFxFilter; uniform float uFxAmount,uFxBrightness,uFxContrast,uFxSaturation,uFxWarmth,uFxGlow,uFxBlur,uFxGrain,uFxVignette,uFxGlitch,uFxRgb; uniform sampler2D uMotionMap,uFreezeMap,uPinMap; uniform float uMotionTime,uMotionSpeed,uMotionStrength,uMotionDuration; uniform int uMotionMode;');
+          shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform int uFxFilter; uniform float uFxAmount,uFxBrightness,uFxContrast,uFxSaturation,uFxWarmth,uFxGlow,uFxBlur,uFxGrain,uFxVignette,uFxGlitch,uFxRgb; uniform sampler2D uMotionMap,uFreezeMap,uPinMap; uniform float uMotionTime,uMotionSpeed,uMotionStrength,uMotionDuration; uniform int uMotionMode,uMotionEnabled;');
           shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
 #include <map_fragment>
 #ifdef USE_MAP
   vec2 fxUv=vMapUv;
-  vec4 motionField=texture2D(uMotionMap,vMapUv); vec4 freezeField=texture2D(uFreezeMap,vMapUv); vec4 pinField=texture2D(uPinMap,vMapUv);
-  float motionPhase=mod(uMotionTime,max(uMotionDuration,.1))/max(uMotionDuration,.1);
-  float motionWave=uMotionMode==1?(1.0-abs(motionPhase*2.0-1.0)):sin(motionPhase*6.2831853);
-  float motionMask=motionField.a*(1.0-max(freezeField.a,pinField.a));
-  vec2 motionDirection=motionField.rg*2.0-1.0;
-  fxUv+=motionDirection*motionMask*motionWave*sin(uMotionTime*uMotionSpeed*6.2831853)*uMotionStrength*.025;
+  if(uMotionEnabled==1){
+    vec4 motionField=texture2D(uMotionMap,vMapUv); vec4 freezeField=texture2D(uFreezeMap,vMapUv); vec4 pinField=texture2D(uPinMap,vMapUv);
+    float motionPhase=mod(uMotionTime*uMotionSpeed,max(uMotionDuration,.1))/max(uMotionDuration,.1);
+    float motionWave=uMotionMode==1?sin(motionPhase*3.1415926):sin(motionPhase*6.2831853);
+    float motionMask=motionField.a*(1.0-max(freezeField.a,pinField.a));
+    vec2 motionDirection=motionField.rg*2.0-1.0;
+    fxUv+=motionDirection*motionMask*motionWave*uMotionStrength*.025;
+  }
   if(uFxGlitch>0.001) fxUv.x+=sin(gl_FragCoord.y*.11)*uFxGlitch*.018;
   vec4 fxSample=texture2D(map,fxUv);
   if(uFxBlur>0.001){vec2 px=vec2(uFxBlur*.006);fxSample=(fxSample+texture2D(map,fxUv+vec2(px.x,0.0))+texture2D(map,fxUv-vec2(px.x,0.0))+texture2D(map,fxUv+vec2(0.0,px.y))+texture2D(map,fxUv-vec2(0.0,px.y)))/5.0;}
