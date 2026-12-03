@@ -1078,3 +1078,5 @@ html, body, #root { width:100%; max-width:100%; overflow-x:hidden; }
 .motion-adder-launch>span:nth-child(2){display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
 .motion-adder-launch b{font-size:11px}.motion-adder-launch small{font-size:9px;color:#aaa1bd}
 .motion-adder-launch>span:last-child{font:9px 'DM Mono';color:#c4adff}
+
+.motion-view-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:0 0 auto;padding:2px 0;color:#a9a3ba;font-size:11px}.motion-view-row button{height:30px;padding:0 10px;border:1px solid #393849;border-radius:7px;background:#171827;color:#e3def2;display:flex;align-items:center;gap:5px;font-size:11px;flex:0 0 auto}.motion-input-canvas{touch-action:none!important}.motion-canvas-wrap{touch-action:none!important}
