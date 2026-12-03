@@ -980,3 +980,101 @@ html, body, #root { width:100%; max-width:100%; overflow-x:hidden; }
 .motion-flow-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px}
 .motion-flow-grid button{min-height:42px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;padding:6px 9px;border:1px solid #40374f;border-radius:7px;background:#211b2b;color:#f0eaff;text-align:left}
 .motion-flow-grid button:disabled{opacity:.4}.motion-flow-grid button b{font-size:11px}.motion-flow-grid button small{font-size:8px;letter-spacing:.7px;color:#b5a2d6}
+
+/* Motion Studio additions */
+.motion-canvas-wrap canvas:first-child{max-width:100%;max-height:100%}
+
+
+/* Motion Adder responsive layout fix — keep the entire workspace inside the phone viewport */
+.motion-overlay{box-sizing:border-box;width:100%;max-width:100vw;overflow-x:hidden;padding:10px;place-items:center}
+.motion-dialog{box-sizing:border-box;width:min(980px,calc(100vw - 20px));max-width:calc(100vw - 20px);height:min(94dvh,960px);min-width:0;overflow:hidden;gap:10px}
+.motion-dialog>*{min-width:0;max-width:100%}
+.motion-dialog .mask-header{width:100%;min-width:0}
+.motion-dialog .mask-header>div{flex:1;min-width:0;overflow:hidden}
+.motion-dialog .mask-header strong{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.motion-dialog .motion-intro{overflow-wrap:anywhere}
+.motion-dialog .motion-canvas-wrap{width:100%;min-width:0;min-height:0;flex:1 1 auto;overflow:hidden;box-sizing:border-box}
+.motion-dialog .motion-canvas-wrap>canvas:first-child{width:auto;height:auto;max-width:100%;max-height:100%;flex:0 1 auto}
+.motion-dialog .motion-tool-row{width:100%;min-width:0;flex-shrink:0}
+.motion-dialog .motion-slider-grid{width:100%;min-width:0;flex-shrink:0}
+.motion-dialog .mask-footer{width:100%;min-width:0;flex-shrink:0}
+@media(max-width:600px){
+ .motion-overlay{padding:7px}
+ .motion-dialog{width:calc(100vw - 14px);max-width:calc(100vw - 14px);height:96dvh;padding:10px;border-radius:13px;gap:8px}
+ .motion-dialog .mask-header strong{font-size:14px;max-width:100%}
+ .motion-dialog .mask-header strong small{display:block;margin:3px 0 0;font-size:9px}
+ .motion-dialog .motion-intro{font-size:10px;line-height:1.35}
+ .motion-dialog .motion-canvas-wrap{min-height:120px;max-height:none}
+ .motion-dialog .motion-canvas-wrap>canvas:first-child{max-width:100%;max-height:100%}
+ .motion-dialog .motion-tool-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+ .motion-dialog .motion-tool-row button{min-width:0;justify-content:center;padding:0 5px;font-size:9px}
+ .motion-dialog .motion-slider-grid{grid-template-columns:1fr 1fr;gap:8px}
+ .motion-dialog .mask-footer{gap:6px}
+ .motion-dialog .mask-apply,.motion-dialog .motion-preview-btn{min-width:0;justify-content:center;padding:0 8px;font-size:9px}
+}
+
+
+/* Capture continuous touch strokes on the whole image viewport */
+.motion-dialog .motion-canvas-wrap{touch-action:none;overscroll-behavior:contain;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.motion-dialog .motion-canvas-wrap>canvas:first-child{pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none}
+.motion-dialog .motion-preview-tag{pointer-events:none}
+
+
+/* Motion Adder v2: separate full-resolution preview and editable overlay */
+.motion-dialog{min-width:0;overflow:hidden}
+.motion-dialog .motion-zoom-row{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-shrink:0}
+.motion-dialog .motion-zoom-row button{height:30px;min-width:34px;border:1px solid #393849;border-radius:7px;background:#171827;color:#d6d1e8;display:flex;align-items:center;justify-content:center;gap:4px;font-size:11px}
+.motion-dialog .motion-zoom-row span{font:11px 'DM Mono',monospace;color:#bcb5d0;min-width:42px;text-align:center}
+.motion-dialog .motion-canvas-wrap{width:100%;min-width:0;min-height:180px;flex:1 1 auto;overflow:auto;display:block;position:relative;touch-action:pan-x pan-y;overscroll-behavior:contain;background:#080a12}
+.motion-dialog .motion-canvas-stack{position:relative;max-width:none;margin:0 auto;line-height:0;flex-shrink:0}
+.motion-dialog .motion-canvas-stack canvas{display:block;width:100%;height:auto;max-width:none}
+.motion-dialog .motion-canvas-stack .motion-paint-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.motion-dialog .motion-tool-row button{cursor:pointer;touch-action:manipulation}
+.motion-dialog .motion-slider input{min-width:0;touch-action:pan-x}
+.motion-dialog button:disabled{opacity:.4;cursor:not-allowed}
+@media(max-width:600px){
+ .motion-dialog{height:96dvh;max-height:96dvh;display:flex;flex-direction:column}
+ .motion-dialog .motion-canvas-wrap{min-height:150px;max-height:none}
+ .motion-dialog .motion-tool-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+ .motion-dialog .motion-slider-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ .motion-dialog .mask-footer{display:flex;gap:8px}
+ .motion-dialog .mask-footer button{flex:1;min-width:0}
+}
+
+
+/* Motion Adder rebuild: reliable touch surface, original-resolution editing */
+.motion-rebuild{display:flex!important;flex-direction:column;min-height:0;gap:8px!important}
+.motion-rebuild .motion-status{font-size:11px;color:#bdb8d0;min-height:18px;line-height:1.4}
+.motion-rebuild .motion-canvas-wrap{position:relative!important;flex:1 1 auto!important;min-height:160px!important;max-height:none!important;overflow:auto!important;display:block!important;background:#080a12;touch-action:pan-x pan-y!important;overscroll-behavior:contain}
+.motion-rebuild .motion-canvas-stack{position:relative!important;display:block!important;max-width:none!important;min-width:100%;margin:0 auto;line-height:0;flex-shrink:0}
+.motion-rebuild .motion-source-image,.motion-rebuild .motion-preview-canvas,.motion-rebuild .motion-overlay-canvas,.motion-rebuild .motion-input-canvas{position:absolute;inset:0;display:block;width:100%;height:100%;max-width:none;object-fit:fill}
+.motion-rebuild .motion-source-image{position:relative;height:auto;pointer-events:none;user-select:none;-webkit-user-drag:none}
+.motion-rebuild .motion-preview-canvas{pointer-events:none}
+.motion-rebuild .motion-overlay-canvas{pointer-events:none}
+.motion-rebuild .motion-input-canvas{z-index:5;touch-action:none!important;cursor:crosshair;pointer-events:auto;background:transparent}
+.motion-rebuild .motion-hidden-map{display:none!important}
+.motion-rebuild .motion-loading{position:absolute;inset:0;z-index:8;display:grid;place-items:center;color:#c7c2d6;font-size:12px;background:#080a12}
+.motion-rebuild .motion-tool-row{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;flex-shrink:0}
+.motion-rebuild .motion-tool-row button{min-width:0;justify-content:center;padding:0 4px;font-size:10px;touch-action:manipulation}
+.motion-rebuild .motion-slider,.motion-rebuild .motion-slider-grid{flex-shrink:0}
+.motion-rebuild .mask-footer{display:flex;gap:8px;flex-shrink:0}
+.motion-rebuild .mask-footer button{flex:1;min-width:0;justify-content:center;touch-action:manipulation}
+@media(max-width:600px){
+ .motion-rebuild{height:96dvh!important;max-height:96dvh!important;width:calc(100vw - 14px)!important;padding:10px!important}
+ .motion-rebuild .motion-canvas-wrap{min-height:180px!important}
+ .motion-rebuild .motion-tool-row{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+ .motion-rebuild .motion-tool-row button{font-size:9px;gap:3px}
+}
+
+/* Advanced FX Motion Adder controls */
+.motion-mode-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center;padding:7px 0;flex-shrink:0}
+.motion-mode-row label{display:flex;flex-direction:column;gap:5px;font-size:10px;color:#c9c2d9;min-width:0}
+.motion-mode-row select{width:100%;min-height:34px;border:1px solid #393849;border-radius:7px;background:#171827;color:#eee;padding:5px 8px}
+.motion-mode-row input{width:100%;min-width:0;accent-color:#9b7cff}
+.motion-rebuild .motion-tool-row{grid-template-columns:repeat(4,minmax(0,1fr))}
+.motion-rebuild .motion-tool-row button{min-height:34px}
+.motion-rebuild .motion-tool-row button.active{border-color:#9b7cff;background:#302449;color:#fff}
+.motion-adder-launch{width:100%;display:flex;align-items:center;gap:10px;padding:11px;border:1px solid #51416d;border-radius:9px;background:linear-gradient(130deg,#211a31,#14131d);color:#f3edff;text-align:left}
+.motion-adder-launch>span:nth-child(2){display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
+.motion-adder-launch b{font-size:11px}.motion-adder-launch small{font-size:9px;color:#aaa1bd}
+.motion-adder-launch>span:last-child{font:9px 'DM Mono';color:#c4adff}
