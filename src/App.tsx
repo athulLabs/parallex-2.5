@@ -21,7 +21,7 @@ type Layer = {
   id: string; name: string; url: string; fileName: string;
   x: number; y: number; z: number; scale: number; scaleX?: number; scaleY?: number; scaleZ?: number; rotation: number;
   visible: boolean; locked: boolean; opacity: number; width: number; height: number; isVideo?: boolean;
-  motionX?: number; motionY?: number; motionRotation?: number; motionSpeed?: number; motionMap?:string; freezeMap?:string; pinMap?:string; motionFieldSpeed?:number; motionStrength?:number; motionMode?:'boomerang'|'infinite'; motionDuration?:number; slot?: number;
+  motionX?: number; motionY?: number; motionRotation?: number; motionSpeed?: number; motionMap?:string; freezeMap?:string; pinMap?:string; motionFieldSpeed?:number; motionStrength?:number; motionMode?:'boomerang'|'infinite'; motionDuration?:number; motionLength?:number; slot?: number;
   textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; textLetterSpacing?: number; textLineSpacing?: number; textShadowColor?: string; textShadowBlur?: number; textShadowY?: number; textGradientStart?: string; textGradientEnd?: string; lyricStart?: number; lyricEnd?: number; lyricLine?: boolean; fx?:LayerFx;
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -231,7 +231,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         if(source){const texture=new THREE.TextureLoader().load(source);texture.colorSpace=THREE.NoColorSpace;texture.flipY=false;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;mesh.userData[key+'Texture']=texture;uniforms[uniform].value=texture;}else{mesh.userData[key+'Texture']=null;uniforms[uniform].value=null;}
       };
       load('motionMap','uMotionMap');load('freezeMap','uFreezeMap');load('pinMap','uPinMap');
-      uniforms.uMotionTime.value=time;uniforms.uMotionSpeed.value=layer.motionFieldSpeed??1;uniforms.uMotionStrength.value=layer.motionStrength??.65;uniforms.uMotionDuration.value=layer.motionDuration??10;uniforms.uMotionMode.value=layer.motionMode==='boomerang'?1:0;uniforms.uMotionEnabled.value=layer.motionMap?1:0;
+      uniforms.uMotionTime.value=time;uniforms.uMotionSpeed.value=layer.motionFieldSpeed??1;uniforms.uMotionStrength.value=layer.motionStrength??.65;uniforms.uMotionDuration.value=layer.motionDuration??10;uniforms.uMotionLength.value=(layer.motionLength??50)/50;uniforms.uMotionMode.value=layer.motionMode==='boomerang'?1:0;uniforms.uMotionEnabled.value=layer.motionMap?1:0;
     };
     const renderExportFrame = (frameLayers:Layer[], frameCamera:CameraTransform, time:number) => {
       applyCameraFraming(camera, frameCamera);
@@ -417,9 +417,9 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       if (!mesh) {
         const material = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false });
         material.onBeforeCompile=(shader)=>{
-          Object.assign(shader.uniforms,{uFxFilter:{value:0},uFxAmount:{value:1},uFxBrightness:{value:1},uFxContrast:{value:1},uFxSaturation:{value:1},uFxWarmth:{value:0},uFxGlow:{value:0},uFxBlur:{value:0},uFxGrain:{value:0},uFxVignette:{value:0},uFxGlitch:{value:0},uFxRgb:{value:0},uMotionMap:{value:null},uFreezeMap:{value:null},uPinMap:{value:null},uMotionTime:{value:0},uMotionSpeed:{value:1},uMotionStrength:{value:.65},uMotionDuration:{value:10},uMotionMode:{value:0},uMotionEnabled:{value:0}});
+          Object.assign(shader.uniforms,{uFxFilter:{value:0},uFxAmount:{value:1},uFxBrightness:{value:1},uFxContrast:{value:1},uFxSaturation:{value:1},uFxWarmth:{value:0},uFxGlow:{value:0},uFxBlur:{value:0},uFxGrain:{value:0},uFxVignette:{value:0},uFxGlitch:{value:0},uFxRgb:{value:0},uMotionMap:{value:null},uFreezeMap:{value:null},uPinMap:{value:null},uMotionTime:{value:0},uMotionSpeed:{value:1},uMotionStrength:{value:.65},uMotionDuration:{value:10},uMotionLength:{value:1},uMotionMode:{value:0},uMotionEnabled:{value:0}});
           mesh!.userData.fxUniforms=shader.uniforms;
-          shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform int uFxFilter; uniform float uFxAmount,uFxBrightness,uFxContrast,uFxSaturation,uFxWarmth,uFxGlow,uFxBlur,uFxGrain,uFxVignette,uFxGlitch,uFxRgb; uniform sampler2D uMotionMap,uFreezeMap,uPinMap; uniform float uMotionTime,uMotionSpeed,uMotionStrength,uMotionDuration; uniform int uMotionMode,uMotionEnabled;');
+          shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform int uFxFilter; uniform float uFxAmount,uFxBrightness,uFxContrast,uFxSaturation,uFxWarmth,uFxGlow,uFxBlur,uFxGrain,uFxVignette,uFxGlitch,uFxRgb; uniform sampler2D uMotionMap,uFreezeMap,uPinMap; uniform float uMotionTime,uMotionSpeed,uMotionStrength,uMotionDuration,uMotionLength; uniform int uMotionMode,uMotionEnabled;');
           shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
 #include <map_fragment>
 #ifdef USE_MAP
@@ -430,7 +430,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     float motionWave=uMotionMode==1?sin(motionPhase*3.1415926):sin(motionPhase*6.2831853);
     float motionMask=motionField.a*(1.0-max(freezeField.a,pinField.a));
     vec2 motionDirection=motionField.rg*2.0-1.0;
-    fxUv+=motionDirection*motionMask*motionWave*uMotionStrength*.025;
+    fxUv+=motionDirection*motionMask*motionWave*uMotionStrength*.025*uMotionLength;
   }
   if(uFxGlitch>0.001) fxUv.x+=sin(gl_FragCoord.y*.11)*uFxGlitch*.018;
   vec4 fxSample=texture2D(map,fxUv);
@@ -1370,7 +1370,8 @@ export default function App() {
       initialStrength={layers.find(layer=>layer.id===motionStudioLayerId)!.motionStrength??.65}
       initialMode={layers.find(layer=>layer.id===motionStudioLayerId)!.motionMode??'infinite'}
       initialDuration={layers.find(layer=>layer.id===motionStudioLayerId)!.motionDuration??duration}
-      onApply={(motionMap,freezeMap,pinMap,speed,strength,mode,motionDuration)=>{const targetId=motionStudioLayerId;if(!targetId)return;recordHistory();setLayers(prev=>prev.map(layer=>layer.id===targetId?{...layer,motionMap,freezeMap,pinMap,motionFieldSpeed:speed,motionStrength:strength,motionMode:mode,motionDuration}:layer));setSelectedId(targetId);setMotionStudioLayerId(null);}}
+      initialMotionLength={layers.find(layer=>layer.id===motionStudioLayerId)!.motionLength??50}
+      onApply={(motionMap,freezeMap,pinMap,speed,strength,mode,motionDuration,motionLength)=>{const targetId=motionStudioLayerId;if(!targetId)return;recordHistory();setLayers(prev=>prev.map(layer=>layer.id===targetId?{...layer,motionMap,freezeMap,pinMap,motionFieldSpeed:speed,motionStrength:strength,motionMode:mode,motionDuration,motionLength}:layer));setSelectedId(targetId);setMotionStudioLayerId(null);}}
       onClose={()=>setMotionStudioLayerId(null)}
     />}
     {maskLayerId && layers.find(layer=>layer.id===maskLayerId) && <MaskEditor src={layers.find(layer=>layer.id===maskLayerId)!.url} name={layers.find(layer=>layer.id===maskLayerId)!.name} onApply={blob=>applyMask(maskLayerId,blob)} onClose={()=>setMaskLayerId(null)}/>}
