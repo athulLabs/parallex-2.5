@@ -9,7 +9,8 @@ type Tool='motion'|'freeze'|'pin'|'erase'|'pan';
 export default function MotionStudio({src,name,initialMotion,initialFreeze,initialPin,initialMode='infinite',initialDuration=10,initialSpeed=1,initialStrength=.65,onApply,onClose}:Props){
  const imageRef=useRef<HTMLImageElement|null>(null);
  const motionRef=useRef<HTMLCanvasElement|null>(null);
- const freezeRef=useRef<HTMLCanvasElement|null>(null);\n const pinRef=useRef<HTMLCanvasElement|null>(null);
+ const freezeRef=useRef<HTMLCanvasElement|null>(null);
+ const pinRef=useRef<HTMLCanvasElement|null>(null);
  const overlayRef=useRef<HTMLCanvasElement|null>(null);
  const inputRef=useRef<HTMLCanvasElement|null>(null);
  const previewRef=useRef<HTMLCanvasElement|null>(null);
@@ -32,7 +33,8 @@ export default function MotionStudio({src,name,initialMotion,initialFreeze,initi
   const out=overlayRef.current,m=motionRef.current,f=freezeRef.current;if(!out||!m||!f)return;
   const ctx=out.getContext('2d');if(!ctx)return;ctx.clearRect(0,0,out.width,out.height);
   if(tool==='motion'){ctx.globalAlpha=.58;ctx.drawImage(m,0,0);ctx.globalAlpha=1;}
-  if(tool==='freeze'){ctx.globalAlpha=.42;ctx.drawImage(f,0,0);ctx.globalAlpha=1;}\n  if(tool==='pin'){ctx.globalAlpha=.9;ctx.drawImage(p,0,0);ctx.globalAlpha=1;}
+  if(tool==='freeze'){ctx.globalAlpha=.42;ctx.drawImage(f,0,0);ctx.globalAlpha=1;}
+  if(tool==='pin'){ctx.globalAlpha=.9;ctx.drawImage(p,0,0);ctx.globalAlpha=1;}
  };
  const save=()=>{const m=motionRef.current,f=freezeRef.current;if(!m||!f)return;history.current=[...history.current.slice(-19),{motion:m.toDataURL('image/png'),freeze:f.toDataURL('image/png'),pin:pinRef.current!.toDataURL('image/png')}];setUndoCount(history.current.length);};
  const position=(e:ReactPointerEvent<HTMLCanvasElement>)=>{const c=inputRef.current!,r=c.getBoundingClientRect();return{x:Math.max(0,Math.min(c.width,(e.clientX-r.left)*c.width/r.width)),y:Math.max(0,Math.min(c.height,(e.clientY-r.top)*c.height/r.height))};};
