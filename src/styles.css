@@ -974,3 +974,9 @@ html, body, #root { width:100%; max-width:100%; overflow-x:hidden; }
 .preset-cinematic,.preset-romance,.preset-gold{font-family:Georgia,serif}.preset-romance{font-style:italic}.preset-impact{font-family:Impact,sans-serif;font-weight:900}.preset-mystery{font-family:monospace;letter-spacing:2px}.preset-gold{color:#e8c98b}
 .lyrics-preset small{font-size:9px;font-weight:650;line-height:1.25}
 .text-editor-card{min-width:0}.text-editor-card label{min-width:0}.text-editor-card select{width:100%;min-height:36px}
+
+.motion-flow-panel{margin:10px 0;padding:10px;border:1px solid #393149;border-radius:9px;background:linear-gradient(145deg,#171420,#101017)}
+.motion-flow-title strong,.motion-flow-title small{display:block}.motion-flow-title strong{font:700 9px 'DM Mono',monospace;letter-spacing:1px;color:#e6d8ff}.motion-flow-title small{margin-top:4px;font-size:10px;line-height:1.4;color:#a9a0b8}
+.motion-flow-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px}
+.motion-flow-grid button{min-height:42px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;padding:6px 9px;border:1px solid #40374f;border-radius:7px;background:#211b2b;color:#f0eaff;text-align:left}
+.motion-flow-grid button:disabled{opacity:.4}.motion-flow-grid button b{font-size:11px}.motion-flow-grid button small{font-size:8px;letter-spacing:.7px;color:#b5a2d6}
