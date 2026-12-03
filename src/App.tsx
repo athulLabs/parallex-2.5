@@ -430,7 +430,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     float motionWave=uMotionMode==1?sin(motionPhase*3.1415926):sin(motionPhase*6.2831853);
     float motionMask=motionField.a*(1.0-max(freezeField.a,pinField.a));
     vec2 motionDirection=motionField.rg*2.0-1.0;
-    fxUv+=motionDirection*motionMask*motionWave*uMotionStrength*.025*uMotionLength;
+    fxUv+=motionDirection*motionMask*motionWave*uMotionStrength*.08*uMotionLength;
   }
   if(uFxGlitch>0.001) fxUv.x+=sin(gl_FragCoord.y*.11)*uFxGlitch*.018;
   vec4 fxSample=texture2D(map,fxUv);
