@@ -20,7 +20,7 @@ type Layer = {
   id: string; name: string; url: string; fileName: string;
   x: number; y: number; z: number; scale: number; scaleX?: number; scaleY?: number; scaleZ?: number; rotation: number;
   visible: boolean; locked: boolean; opacity: number; width: number; height: number; isVideo?: boolean;
-  motionX?: number; motionY?: number; motionRotation?: number; motionSpeed?: number; slot?: number;
+  motionX?: number; motionY?: number; motionRotation?: number; motionSpeed?: number; motionFieldUrl?: string; motionDuration?: number; motionStrength?: number; slot?: number;
   textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; fx?:LayerFx;
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -287,6 +287,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         const mesh = meshes.current.get(layer.id);
         if (!mesh) return;
         const isPlaying = playingRef.current;
+        const motionUniforms=mesh.userData.fxUniforms;if(motionUniforms?.uMotionTime)motionUniforms.uMotionTime.value=isPlaying?playheadRef.current:0;
         const speed = Math.max(0.05, layer.motionSpeed ?? 1);
         const phase = (parseInt(layer.id.slice(0, 5), 36) || 0) * 0.0007;
         const wave = time * speed + phase;
@@ -374,13 +375,14 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       if (!mesh) {
         const material = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false });
         material.onBeforeCompile=(shader)=>{
-          Object.assign(shader.uniforms,{uFxFilter:{value:0},uFxAmount:{value:1},uFxBrightness:{value:1},uFxContrast:{value:1},uFxSaturation:{value:1},uFxWarmth:{value:0},uFxGlow:{value:0},uFxBlur:{value:0},uFxGrain:{value:0},uFxVignette:{value:0},uFxGlitch:{value:0},uFxRgb:{value:0}});
+          Object.assign(shader.uniforms,{uFxFilter:{value:0},uFxAmount:{value:1},uFxBrightness:{value:1},uFxContrast:{value:1},uFxSaturation:{value:1},uFxWarmth:{value:0},uFxGlow:{value:0},uFxBlur:{value:0},uFxGrain:{value:0},uFxVignette:{value:0},uFxGlitch:{value:0},uFxRgb:{value:0},uMotionMap:{value:null},uMotionTime:{value:0},uMotionDuration:{value:4},uMotionStrength:{value:0}});
           mesh!.userData.fxUniforms=shader.uniforms;
-          shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform int uFxFilter; uniform float uFxAmount,uFxBrightness,uFxContrast,uFxSaturation,uFxWarmth,uFxGlow,uFxBlur,uFxGrain,uFxVignette,uFxGlitch,uFxRgb;');
+          shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform int uFxFilter; uniform float uFxAmount,uFxBrightness,uFxContrast,uFxSaturation,uFxWarmth,uFxGlow,uFxBlur,uFxGrain,uFxVignette,uFxGlitch,uFxRgb; uniform sampler2D uMotionMap; uniform float uMotionTime,uMotionDuration,uMotionStrength;');
           shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
 #include <map_fragment>
 #ifdef USE_MAP
   vec2 fxUv=vMapUv;
+  if(uMotionStrength>0.001){vec4 flow=texture2D(uMotionMap,vMapUv);vec2 direction=normalize((flow.rg-vec2(.5))*2.0+vec2(.00001));float phase=mod(uMotionTime/max(.1,uMotionDuration),1.0)*6.2831853;float wave=sin(phase);float envelope=flow.a;vec2 tangent=vec2(-direction.y,direction.x);fxUv-= (direction*wave+tangent*sin(phase+flow.b*6.2831853)*.22)*envelope*uMotionStrength*.16;}
   if(uFxGlitch>0.001) fxUv.x+=sin(gl_FragCoord.y*.11)*uFxGlitch*.018;
   vec4 fxSample=texture2D(map,fxUv);
   if(uFxBlur>0.001){vec2 px=vec2(uFxBlur*.006);fxSample=(fxSample+texture2D(map,fxUv+vec2(px.x,0.0))+texture2D(map,fxUv-vec2(px.x,0.0))+texture2D(map,fxUv+vec2(0.0,px.y))+texture2D(map,fxUv-vec2(0.0,px.y)))/5.0;}
@@ -462,8 +464,9 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       if(mediaWidth>0&&mediaHeight>0){const mediaAspect=mediaWidth/mediaHeight,boardAspect=boardW/BOARD_H;const fitW=mediaAspect>boardAspect?boardW:BOARD_H*mediaAspect;const fitH=mediaAspect>boardAspect?boardW/mediaAspect:BOARD_H;const geometry=mesh.geometry as THREE.PlaneGeometry;const params=(geometry.parameters||{}) as {width?:number;height?:number};if(Math.abs((params.width||0)-fitW)>.001||Math.abs((params.height||0)-fitH)>.001){mesh.geometry.dispose();mesh.geometry=new THREE.PlaneGeometry(fitW,fitH);}}
       // Mesh transforms are written only by the RAF render loop above. Keep this
       // React effect responsible for geometry, texture and material synchronization.
+      if(mesh.userData.motionSource!==layer.motionFieldUrl){mesh.userData.motionSource=layer.motionFieldUrl;const oldMotion=mesh.userData.motionTexture as THREE.Texture|undefined;if(oldMotion){oldMotion.dispose();delete mesh.userData.motionTexture;}if(layer.motionFieldUrl){new THREE.TextureLoader().load(layer.motionFieldUrl,texture=>{if(!meshes.current.has(layer.id)||mesh!.userData.motionSource!==layer.motionFieldUrl){texture.dispose();return;}texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;texture.generateMipmaps=false;mesh!.userData.motionTexture=texture;const u=mesh!.userData.fxUniforms;if(u)u.uMotionMap.value=texture;});}}
       const fx={...DEFAULT_LAYER_FX,...(layer.fx||{})},uniforms=mesh.userData.fxUniforms;
-      if(uniforms){
+      if(uniforms){uniforms.uMotionDuration.value=layer.motionDuration??4;uniforms.uMotionStrength.value=layer.motionFieldUrl?(layer.motionStrength??.42):0;if(mesh.userData.motionTexture)uniforms.uMotionMap.value=mesh.userData.motionTexture;
         const ids:Record<string,number>={none:0,cinematic:1,vintage:2,monochrome:3,warm:4,cool:5,teal:6,faded:7,dreamy:8};
         uniforms.uFxFilter.value=ids[fx.filter]??0;uniforms.uFxAmount.value=fx.filterAmount;
         uniforms.uFxBrightness.value=fx.brightness;uniforms.uFxContrast.value=fx.contrast;uniforms.uFxSaturation.value=fx.saturation;
@@ -610,7 +613,7 @@ export default function App() {
   const [pendingSlot,setPendingSlot] = useState<number|null>(null);
   const projectFileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(()=>{const onMotionApply=(event:MessageEvent)=>{if(event.source!==motionAdderFrame.current?.contentWindow||event.data?.type!=='PARALLAX_MOTION_APPLY'||typeof event.data.dataUrl!=='string'||!selectedId)return;try{const [head,encoded]=event.data.dataUrl.split(',');const mime=head.match(/data:(.*?);base64/)?.[1]||'image/png';const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:mime}));recordHistory();setLayers(prev=>prev.map(layer=>layer.id===selectedId?{...layer,url,fileName:layer.name+'-motion.png',isVideo:false}:layer));setMotionAdderOpen(false);}catch(error){console.error('Motion Adder apply failed',error);alert('Could not apply the Motion Adder result.');}};window.addEventListener('message',onMotionApply);return()=>window.removeEventListener('message',onMotionApply);},[selectedId]);
+  useEffect(()=>{const onMotionApply=(event:MessageEvent)=>{if(event.source!==motionAdderFrame.current?.contentWindow||event.data?.type!=='PARALLAX_MOTION_APPLY'||typeof event.data.fieldUrl!=='string'||!selectedId)return;try{recordHistory();setLayers(prev=>prev.map(layer=>layer.id===selectedId?{...layer,motionFieldUrl:event.data.fieldUrl,motionDuration:Math.max(1,Number(event.data.duration)||4),motionStrength:Math.max(0,Math.min(1,Number(event.data.strength)||.42))}:layer));setPlaying(true);setMotionAdderOpen(false);setMotionStatus('Motion path applied to the selected layer. Press play to preview.');}catch(error){console.error('Motion Adder apply failed',error);alert('Could not apply the motion field.');}};window.addEventListener('message',onMotionApply);return()=>window.removeEventListener('message',onMotionApply);},[selectedId]);
 
   const snapshotEditor=():EditorSnapshot=>({layers:layers.map(layer=>({...layer})),selectedId,projectName,duration,keyframes:keyframes.map(frame=>({...frame,layers:{...frame.layers},camera:{...frame.camera}})),cameraTransform:{...cameraTransform},aspectRatio});
   const recordHistory=()=>{
