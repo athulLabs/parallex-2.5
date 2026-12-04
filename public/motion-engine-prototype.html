@@ -1,1 +1,77 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Parallax Motion Engine Prototype</title></head><body style="margin:0;background:#080a10;color:#eef;font:16px system-ui;padding:24px"><h2>Motion engine prototype source is committed.</h2><p>The standalone interactive prototype is currently at the repository root. This public entry is a temporary placeholder pending verification of the Vite public-directory setup.</p></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Parallax · GPU Motion Lab</title>
+<style>
+:root{color-scheme:dark;--bg:#080a10;--panel:#111622;--line:#252e40;--muted:#8e9ab0;--accent:#9b7cff;--text:#f2f4fa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 Inter,system-ui,sans-serif}header{height:58px;padding:0 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}header strong{letter-spacing:.08em;font-size:12px}header span{color:var(--muted);font-size:11px}.app{max-width:1000px;margin:auto;padding:14px;display:grid;gap:12px}.stage{position:relative;background:#05070b;border:1px solid var(--line);border-radius:14px;overflow:hidden;min-height:260px;display:grid;place-items:center;touch-action:none}.stage canvas{display:block;max-width:100%;max-height:62vh;object-fit:contain}.stage #view{width:100%;height:100%;min-height:260px}.stage #overlay{position:absolute;inset:0;width:100%;height:100%;touch-action:none}.empty{position:absolute;text-align:center;color:var(--muted);pointer-events:none}.empty b{display:block;color:#dce1ef;margin-bottom:6px}.toolbar,.controls,.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:12px}.tool,button,.upload{border:1px solid #30394b;background:#171e2c;color:#e8eafa;border-radius:9px;padding:9px 12px;font:inherit;cursor:pointer}.tool.active{background:#34275d;border-color:var(--accent);color:#fff}.upload{display:inline-flex;align-items:center;gap:8px}.primary{background:#7858db;border-color:#967aff}.tool small{display:block;color:var(--muted);font-size:10px}.controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.control{min-width:0}.control label{display:flex;justify-content:space-between;color:#c3cada;font-size:12px;margin-bottom:8px}.control output{color:#c0aaff;font-variant-numeric:tabular-nums}input[type=range]{width:100%;accent-color:var(--accent)}.hint{color:var(--muted);font-size:12px}.actions{justify-content:space-between}.status{font-size:11px;color:#aeb9cb}@media(max-width:620px){.controls{grid-template-columns:1fr 1fr}.stage{min-height:240px}.stage #view{min-height:240px}header span{display:none}}
+</style>
+</head>
+<body>
+<header><strong>PARALLAX / MOTION LAB</strong><span>ISOLATED GPU ENGINE PROTOTYPE · NOT CONNECTED TO THE EDITOR</span></header>
+<main class="app">
+<section class="stage" id="stage"><canvas id="view"></canvas><canvas id="overlay"></canvas><div class="empty" id="empty"><b>Load an image to test motion</b>Draw a curved path over the subject</div></section>
+<section class="panel">
+<div class="toolbar" id="tools">
+<button class="tool active" data-tool="motion">↗ Motion path</button><button class="tool" data-tool="freeze">❄ Freeze</button><button class="tool" data-tool="pin">⌖ Pin</button><button class="tool" data-tool="erase">⌫ Erase path</button>
+<label class="upload">＋ Upload image<input id="file" type="file" accept="image/*" hidden></label>
+</div>
+<p class="hint">Draw one continuous curved stroke. Movement spreads smoothly around the path; it does not animate only the stroke itself. Freeze paints protected regions. Pin anchors a point.</p>
+<div class="controls">
+<div class="control"><label>Flow strength <output id="strengthVal">42</output></label><input id="strength" type="range" min="0" max="100" value="42"></div>
+<div class="control"><label>Influence radius <output id="radiusVal">110 px</output></label><input id="radius" type="range" min="20" max="240" value="110"></div>
+<div class="control"><label>Brush size <output id="brushVal">34 px</output></label><input id="brush" type="range" min="8" max="100" value="34"></div>
+</div>
+<div class="actions" style="margin-top:14px"><div class="toolbar"><button id="play" class="primary">▶ Preview motion</button><button id="stop">Ⅱ Pause</button><button id="clear">Clear strokes</button></div><div class="status" id="status">Waiting for image · WebGL2</div></div>
+</section>
+</main>
+<script>
+(()=> {
+const view=document.querySelector('#view'),overlay=document.querySelector('#overlay'),ctx=overlay.getContext('2d'),empty=document.querySelector('#empty'),status=document.querySelector('#status');
+const gl=view.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:true});
+if(!gl){status.textContent='WebGL2 unavailable on this browser';return}
+let image=null,tool='motion',drawing=false,points=[],paths=[],locks=[],pins=[],playing=false,start=0,raf=0,fieldTex,lockTex,pinTex,imageTex,program;
+const $=id=>document.getElementById(id),strength=$('strength'),radius=$('radius'),brush=$('brush');
+const vertex=`#version 300 es
+in vec2 p;out vec2 uv;void main(){uv=p*.5+.5;gl_Position=vec4(p,0.,1.);}`;
+const fragment=`#version 300 es
+precision highp float;in vec2 uv;out vec4 color;uniform sampler2D img,field,locks,pins;uniform float phase,amp;uniform vec2 resolution;
+void main(){vec2 q=uv;vec4 f=texture(field,q);float frozen=texture(locks,q).r;float anchored=texture(pins,q).r;
+float protect=max(frozen,anchored);float envelope=f.a*(1.-protect);
+float wave=sin(phase*6.2831853);float swell=0.22+0.78*(0.5+0.5*cos(phase*6.2831853));
+vec2 dir=normalize(f.rg+vec2(.00001));vec2 tangent=vec2(-dir.y,dir.x);
+vec2 bend=dir*(wave*.65+swell*.35)+tangent*(sin(phase*6.2831853+f.b*4.)*.18);
+vec2 offset=bend*envelope*amp/resolution;
+vec2 sampleUv=clamp(q-offset,vec2(.001),vec2(.999));color=texture(img,sampleUv);
+}`;
+function shader(type,src){let s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s}
+try{program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));}catch(e){status.textContent='Shader error: '+e.message;return}
+gl.useProgram(program);let buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);let loc=gl.getAttribLocation(program,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+function tex(unit,uniform){let t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.uniform1i(gl.getUniformLocation(program,uniform),unit);return t}
+imageTex=tex(0,'img');fieldTex=tex(1,'field');lockTex=tex(2,'locks');pinTex=tex(3,'pins');
+function upload(t,w,h,data,format=gl.RGBA){gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,format,gl.UNSIGNED_BYTE,data)}
+function resize(){let w=image.naturalWidth,h=image.naturalHeight,scale=Math.min(1,1800/Math.max(w,h));w=Math.round(w*scale);h=Math.round(h*scale);view.width=w;view.height=h;overlay.width=w;overlay.height=h;overlay.style.width='100%';overlay.style.height='100%';gl.viewport(0,0,w,h);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,imageTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);let blank=new Uint8Array(w*h*4);upload(fieldTex,w,h,blank);upload(lockTex,w,h,blank);upload(pinTex,w,h,blank);renderOverlay();draw(0);empty.style.display='none';status.textContent=w+' × '+h+' · GPU shader active'}
+function xy(e){let r=overlay.getBoundingClientRect();return {x:(e.clientX-r.left)/r.width*overlay.width,y:(e.clientY-r.top)/r.height*overlay.height}}
+function begin(e){if(!image)return;drawing=true;points=[xy(e)];overlay.setPointerCapture(e.pointerId);if(tool!=='motion')paintMask(points[0]);renderOverlay()}
+function move(e){if(!drawing)return;let p=xy(e),last=points[points.length-1];if(Math.hypot(p.x-last.x,p.y-last.y)>3){points.push(p);if(tool!=='motion')paintMask(p);renderOverlay()}}
+function end(){if(!drawing)return;drawing=false;if(tool==='motion'&&points.length>1){paths.push(points.slice());rebuildField()}else if(tool==='erase'){paths=[];locks=[];pins=[];rebuildField()}points=[];renderOverlay()}
+overlay.addEventListener('pointerdown',begin);overlay.addEventListener('pointermove',move);overlay.addEventListener('pointerup',end);overlay.addEventListener('pointercancel',end);
+function paintMask(p){let list=tool==='freeze'?locks:pins;list.push({x:p.x,y:p.y,r:+brush.value});if(list.length>12000)list.splice(0,1000);rebuildMasks()}
+function maskData(list){let w=view.width,h=view.height,data=new Uint8Array(w*h*4);for(const s of list){let x0=Math.max(0,Math.floor(s.x-s.r)),x1=Math.min(w-1,Math.ceil(s.x+s.r)),y0=Math.max(0,Math.floor(s.y-s.r)),y1=Math.min(h-1,Math.ceil(s.y+s.r));for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){let d=Math.hypot(x-s.x,y-s.y),a=Math.max(0,1-d/s.r);if(a>.04){let i=(y*w+x)*4;data[i]=255;data[i+3]=255}}}return data}
+function rebuildMasks(){if(!image)return;upload(lockTex,view.width,view.height,maskData(locks));upload(pinTex,view.width,view.height,maskData(pins))}
+function rebuildField(){if(!image)return;let w=view.width,h=view.height,data=new Uint8Array(w*h*4),r=+radius.value,all=paths.flat();for(let y=0;y<h;y++)for(let x=0;x<w;x++){let best=1e9,bx=0,by=0,along=0;for(const path of paths){for(let j=1;j<path.length;j++){let a=path[j-1],b=path[j],vx=b.x-a.x,vy=b.y-a.y,len=vx*vx+vy*vy,t=Math.max(0,Math.min(1,((x-a.x)*vx+(y-a.y)*vy)/(len||1))),px=a.x+t*vx,py=a.y+t*vy,dx=x-px,dy=y-py,d=dx*dx+dy*dy;if(d<best){best=d;let l=Math.hypot(vx,vy)||1;bx=vx/l;by=vy/l;along=(j-1+t)/Math.max(1,path.length-1)}}}}let d=Math.sqrt(best),fall=Math.exp(-(d*d)/(2*r*r));let i=(y*w+x)*4;data[i]=Math.round((bx*.5+.5)*255);data[i+1]=Math.round((by*.5+.5)*255);data[i+2]=Math.round(along*255);data[i+3]=Math.round(fall*255)}upload(fieldTex,w,h,data);rebuildMasks();draw(playing?(performance.now()-start)/1000:0)}
+function draw(t){if(!image)return;gl.useProgram(program);gl.uniform1f(gl.getUniformLocation(program,'phase'),t/Math.max(1,+$('duration')?.value||4));gl.uniform1f(gl.getUniformLocation(program,'amp'),(+strength.value/100)*Math.min(view.width,view.height)*.17);gl.uniform2f(gl.getUniformLocation(program,'resolution'),view.width,view.height);gl.drawArrays(gl.TRIANGLES,0,6)}
+function frame(now){if(!playing)return;draw((now-start)/1000);raf=requestAnimationFrame(frame)}
+function renderOverlay(){ctx.clearRect(0,0,overlay.width,overlay.height);for(const path of paths){if(path.length<2)continue;ctx.beginPath();ctx.moveTo(path[0].x,path[0].y);for(let i=1;i<path.length;i++)ctx.lineTo(path[i].x,path[i].y);ctx.strokeStyle='#b89cff';ctx.lineWidth=Math.max(2,overlay.width/350);ctx.lineCap='round';ctx.lineJoin='round';ctx.setLineDash([8,7]);ctx.stroke();ctx.setLineDash([]);let p=path[path.length-1];ctx.beginPath();ctx.arc(p.x,p.y,7,0,Math.PI*2);ctx.fillStyle='#d8c9ff';ctx.fill()}for(const p of locks){ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fillStyle='rgba(89,173,255,.13)';ctx.fill();ctx.strokeStyle='rgba(112,190,255,.5)';ctx.stroke()}for(const p of pins){ctx.beginPath();ctx.arc(p.x,p.y,Math.max(5,p.r*.25),0,Math.PI*2);ctx.fillStyle='#ffd36e';ctx.fill();ctx.strokeStyle='#fff0c3';ctx.stroke()}}
+$('file').onchange=e=>{let f=e.target.files[0];if(!f)return;let url=URL.createObjectURL(f),im=new Image();im.onload=()=>{image=im;paths=[];locks=[];pins=[];resize();URL.revokeObjectURL(url)};im.src=url};
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;document.querySelectorAll('[data-tool]').forEach(x=>x.classList.toggle('active',x===b));if(tool==='erase'){paths=[];locks=[];pins=[];rebuildField();renderOverlay()}});
+$('play').onclick=()=>{if(!image)return;playing=true;start=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);$('play').textContent='↻ Restart'};
+$('stop').onclick=()=>{playing=false;cancelAnimationFrame(raf);draw(0)};
+$('clear').onclick=()=>{paths=[];locks=[];pins=[];rebuildField();renderOverlay();draw(0)};
+[['strength','strengthVal',v=>v],['radius','radiusVal',v=>v+' px'],['brush','brushVal',v=>v+' px']].forEach(([id,out,fmt])=>$(id).oninput=e=>{$(out).textContent=fmt(e.target.value);if(id==='radius')rebuildField();else if(id==='strength')draw(playing?(performance.now()-start)/1000:0)});
+$('duration')?.addEventListener('input',()=>{});
+window.addEventListener('resize',()=>{if(image)renderOverlay()});
+})();
+</script>
+</body></html>
