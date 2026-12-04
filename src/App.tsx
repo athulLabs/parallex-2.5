@@ -577,6 +577,8 @@ export default function App() {
   const [motionStatus,setMotionStatus] = useState('');
   const [tab, setTab] = useState<'layers'|'properties'|'environment'|'animation'|'fx'>('layers');
   const [fxSubTab,setFxSubTab]=useState<'effects'|'filters'|'motion'>('effects');
+  const [motionAdderOpen,setMotionAdderOpen]=useState(false);
+  const motionAdderFrame=useRef<HTMLIFrameElement>(null);
   const [projectName, setProjectName] = useState('Untitled Scene');
   const [maskLayerId, setMaskLayerId] = useState<string | null>(null);
   const [duration, setDuration] = useState(10);
@@ -607,6 +609,8 @@ export default function App() {
   const slotFileRef = useRef<HTMLInputElement>(null);
   const [pendingSlot,setPendingSlot] = useState<number|null>(null);
   const projectFileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(()=>{const onMotionApply=(event:MessageEvent)=>{if(event.source!==motionAdderFrame.current?.contentWindow||event.data?.type!=='PARALLAX_MOTION_APPLY'||typeof event.data.dataUrl!=='string'||!selectedId)return;try{const [head,encoded]=event.data.dataUrl.split(',');const mime=head.match(/data:(.*?);base64/)?.[1]||'image/png';const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:mime}));recordHistory();setLayers(prev=>prev.map(layer=>layer.id===selectedId?{...layer,url,fileName:layer.name+'-motion.png',isVideo:false}:layer));setMotionAdderOpen(false);}catch(error){console.error('Motion Adder apply failed',error);alert('Could not apply the Motion Adder result.');}};window.addEventListener('message',onMotionApply);return()=>window.removeEventListener('message',onMotionApply);},[selectedId]);
 
   const snapshotEditor=():EditorSnapshot=>({layers:layers.map(layer=>({...layer})),selectedId,projectName,duration,keyframes:keyframes.map(frame=>({...frame,layers:{...frame.layers},camera:{...frame.camera}})),cameraTransform:{...cameraTransform},aspectRatio});
   const recordHistory=()=>{
@@ -1096,6 +1100,8 @@ export default function App() {
               <label className="fx-slider fx-filter-intensity"><span>Filter intensity</span><b>{Math.round(selectedFx.filterAmount*100)}%</b><input type="range" min="0" max="1" step=".01" value={selectedFx.filterAmount} onChange={e=>updateSelectedFx({filterAmount:+e.target.value})}/></label>
               {([['Brightness','brightness',.4,1.8,.01],['Contrast','contrast',.5,1.8,.01],['Saturation','saturation',0,2,.01],['Warmth','warmth',-1,1,.01]] as [string,'brightness'|'contrast'|'saturation'|'warmth',number,number,number][]).map(([label,key,min,max,step])=><label className="fx-slider" key={key}><span>{label}</span><b>{selectedFx[key].toFixed(2)}</b><input type="range" min={min} max={max} step={step} value={selectedFx[key]} onChange={e=>updateSelectedFx({[key]:+e.target.value})}/></label>)}
             </div> : <div className="fx-motion-panel">
+              <button type="button" className="wide-secondary" onClick={()=>setMotionAdderOpen(true)}>↗ Open Motion Adder</button>
+              <p className="fx-note">Draw a curved motion path, protect areas with Freeze, anchor with Pin, preview, then apply the result to this layer.</p>
               <label className="fx-slider"><span>Layer drift X</span><b>{(selected.motionX??0).toFixed(2)}</b><input type="range" min="0" max=".8" step=".01" value={selected.motionX??0} onChange={e=>updateSelected({motionX:+e.target.value})}/></label>
               <label className="fx-slider"><span>Layer drift Y</span><b>{(selected.motionY??0).toFixed(2)}</b><input type="range" min="0" max=".8" step=".01" value={selected.motionY??0} onChange={e=>updateSelected({motionY:+e.target.value})}/></label>
               <label className="fx-slider"><span>Motion speed</span><b>{(selected.motionSpeed??1).toFixed(1)}×</b><input type="range" min=".2" max="3" step=".1" value={selected.motionSpeed??1} onChange={e=>updateSelected({motionSpeed:+e.target.value})}/></label>
@@ -1202,6 +1208,7 @@ export default function App() {
         <div className="inspector-footer"><span className="live-dot"/> Drag layers in the canvas to reposition</div>
       </aside>
     </div>
+    {motionAdderOpen && selected && <div className="mask-overlay" role="dialog" aria-modal="true" aria-label="FX Motion Adder"><div className="mask-dialog" style={{width:'min(980px,96vw)',height:'min(900px,94vh)',maxWidth:'96vw',display:'flex',flexDirection:'column',padding:0,overflow:'hidden'}}><div className="mask-header" style={{padding:'12px 16px',flexShrink:0}}><div><span className="eyebrow">FX · MOTION</span><strong>Motion Adder · {selected.name}</strong></div><button className="mask-close" onClick={()=>setMotionAdderOpen(false)} aria-label="Close Motion Adder">×</button></div><iframe ref={motionAdderFrame} title="Motion Adder" src="/motion-adder.html" onLoad={e=>e.currentTarget.contentWindow?.postMessage({type:'PARALLAX_MOTION_LOAD',src:selected.url},'*')} style={{width:'100%',height:'100%',border:0,background:'#080a10',flex:1}}/></div></div>}
     {settingsOpen && <div className="mask-overlay" role="dialog" aria-modal="true" aria-label="PARALLAX settings"><div className="mask-dialog settings-dialog"><div className="mask-header"><div><span className="eyebrow">WORKSPACE</span><strong>Settings</strong></div><button className="mask-close" onClick={()=>setSettingsOpen(false)} aria-label="Close settings">×</button></div><label className="environment-check"><input type="checkbox" checked={autosaveEnabled} onChange={e=>setAutosaveEnabled(e.target.checked)}/> Automatically save recovery copy on this device</label><p className="environment-note">Your scene and imported artwork are saved privately in this browser using IndexedDB. Autosave helps restore your work if the tab reloads.</p><button className="wide-secondary" onClick={()=>{void clearRecovery().then(()=>alert("Local recovery copy cleared." )).catch(()=>alert("Could not clear local recovery copy."));}}>Clear local recovery copy</button><div className="mask-footer"><span>PARALLAX 2.5 · Local workspace</span><button className="mask-apply" onClick={()=>setSettingsOpen(false)}>Done</button></div></div></div>}
     {maskLayerId && layers.find(layer=>layer.id===maskLayerId) && <MaskEditor src={layers.find(layer=>layer.id===maskLayerId)!.url} name={layers.find(layer=>layer.id===maskLayerId)!.name} onApply={blob=>applyMask(maskLayerId,blob)} onClose={()=>setMaskLayerId(null)}/>}
     <Library open={libraryOpen} onClose={()=>setLibraryOpen(false)} captureScene={captureLibraryScene} onOpenScene={(payload)=>{const file=new File([JSON.stringify(payload)],(payload.projectName||'saved-scene')+'.parallax.json',{type:'application/json'});void loadProject(file);setLibraryOpen(false);}}/>
