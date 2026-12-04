@@ -675,24 +675,6 @@ export default function App() {
   const selectedKeyframe = keyframes.find(frame=>frame.id===selectedKeyframeId) ?? null;
   const selectedFx:LayerFx={...DEFAULT_LAYER_FX,...(selected?.fx||{})};
   const updateSelectedFx=(patch:Partial<LayerFx>)=>{if(selected)updateSelected({fx:{...DEFAULT_LAYER_FX,...(selected.fx||{}),...patch}});};
-  const applyLayerAnimationPreset=(preset:'fade'|'zoom'|'slide'|'float'|'rotate'|'pulse'|'shake')=>{
-    if(!selected)return;recordHistory();
-    const startTime=Math.min(Math.max(0,playhead),Math.max(0,duration-1));
-    const endTime=Math.min(duration,startTime+Math.min(2,Math.max(.5,duration-startTime)));
-    const base:Transform={x:selected.x,y:selected.y,z:selected.z,scale:selected.scale,scaleX:selected.scaleX??1,scaleY:selected.scaleY??1,scaleZ:selected.scaleZ??1,rotation:selected.rotation,opacity:selected.opacity};
-    const from={...base},to={...base};
-    if(preset==='fade'){from.opacity=0;to.opacity=base.opacity;}
-    if(preset==='zoom'){from.scale=base.scale*.65;to.scale=base.scale;}
-    if(preset==='slide'){from.x=base.x-1.25;to.x=base.x;}
-    if(preset==='float'){from.y=base.y-.35;to.y=base.y+.35;}
-    if(preset==='rotate'){from.rotation=base.rotation-22;to.rotation=base.rotation+22;}
-    if(preset==='pulse'){from.scale=base.scale*.82;to.scale=base.scale*1.12;}
-    if(preset==='shake'){from.rotation=base.rotation-7;to.rotation=base.rotation+7;}
-    const first=makeFrame(startTime,animatedLayers,animatedCamera),last=makeFrame(endTime,animatedLayers,animatedCamera);
-    first.layers={[selected.id]:from};last.layers={[selected.id]:to};
-    setKeyframes(prev=>{const merge=(frame:Keyframe)=>{const old=prev.find(item=>Math.abs(item.time-frame.time)<.015);return old?{...old,layers:{...old.layers,[selected.id]:frame.layers[selected.id]}}:frame;};return [...prev.filter(item=>Math.abs(item.time-first.time)>.015&&Math.abs(item.time-last.time)>.015),merge(first),merge(last)].sort((x,y)=>x.time-y.time);});
-    setSelectedKeyframeId(last.id);setPlayhead(startTime);setPlaying(false);setLiveEditTime(null);
-  };
   const deleteSelectedKeyframe = () => { const target=selectedKeyframe ?? [...keyframes].sort((a,b)=>Math.abs(a.time-playhead)-Math.abs(b.time-playhead))[0] ?? null; if(!target)return; recordHistory(); setKeyframes(prev=>prev.filter(frame=>frame.id!==target.id)); setSelectedKeyframeId(null); };
   const playbackStart = useRef(0);
   useEffect(()=>{ if(tab==='properties') document.querySelector('.properties-panel')?.scrollTo({top:0,behavior:'smooth'}); },[tab,selectedId]);
@@ -1114,8 +1096,6 @@ export default function App() {
               <label className="fx-slider fx-filter-intensity"><span>Filter intensity</span><b>{Math.round(selectedFx.filterAmount*100)}%</b><input type="range" min="0" max="1" step=".01" value={selectedFx.filterAmount} onChange={e=>updateSelectedFx({filterAmount:+e.target.value})}/></label>
               {([['Brightness','brightness',.4,1.8,.01],['Contrast','contrast',.5,1.8,.01],['Saturation','saturation',0,2,.01],['Warmth','warmth',-1,1,.01]] as [string,'brightness'|'contrast'|'saturation'|'warmth',number,number,number][]).map(([label,key,min,max,step])=><label className="fx-slider" key={key}><span>{label}</span><b>{selectedFx[key].toFixed(2)}</b><input type="range" min={min} max={max} step={step} value={selectedFx[key]} onChange={e=>updateSelectedFx({[key]:+e.target.value})}/></label>)}
             </div> : <div className="fx-motion-panel">
-              <div className="fx-preset-grid">{([['fade','Fade In'],['zoom','Zoom'],['slide','Slide In'],['float','Float'],['rotate','Slow Rotate'],['pulse','Pulse'],['shake','Shake']] as ['fade'|'zoom'|'slide'|'float'|'rotate'|'pulse'|'shake',string][]).map(([id,label])=><button type="button" key={id} onClick={()=>applyLayerAnimationPreset(id)}><span>{label}</span><small>ADD KEYFRAMES</small></button>)}</div>
-              <div className="fx-note">Presets add real start/end keyframes to {selected.name}; other layer tracks stay untouched.</div>
               <label className="fx-slider"><span>Layer drift X</span><b>{(selected.motionX??0).toFixed(2)}</b><input type="range" min="0" max=".8" step=".01" value={selected.motionX??0} onChange={e=>updateSelected({motionX:+e.target.value})}/></label>
               <label className="fx-slider"><span>Layer drift Y</span><b>{(selected.motionY??0).toFixed(2)}</b><input type="range" min="0" max=".8" step=".01" value={selected.motionY??0} onChange={e=>updateSelected({motionY:+e.target.value})}/></label>
               <label className="fx-slider"><span>Motion speed</span><b>{(selected.motionSpeed??1).toFixed(1)}×</b><input type="range" min=".2" max="3" step=".1" value={selected.motionSpeed??1} onChange={e=>updateSelected({motionSpeed:+e.target.value})}/></label>
