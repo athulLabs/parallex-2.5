@@ -221,6 +221,19 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     fabricGroup.position.set(0,-1.1,-3.35);fabricGroup.renderOrder=-2;scene.add(fabricGroup);
     sceneRef.current = scene; rendererRef.current = renderer; cameraRef.current = camera;
 
+    (window as any).__PARALLAX_WAIT_MOTION__ = async () => {
+      const deadline=performance.now()+15000;
+      while(performance.now()<deadline){
+        const pending=layersRef.current.some(layer=>{
+          const mesh=meshes.current.get(layer.id);
+          if(!mesh||!layer.motionMap)return false;
+          return !mesh.userData.motionMapTexture || (!!layer.freezeMap&&!mesh.userData.freezeMapTexture);
+        });
+        if(!pending){await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));return;}
+        await new Promise(resolve=>setTimeout(resolve,50));
+      }
+      throw new Error('Motion field textures did not finish loading. Reopen Motion Adder and apply again before exporting.');
+    };
     // Export directly from the Three.js scene at the requested output resolution.
     // This avoids enlarging the small mobile preview canvas and producing a soft video.
     (window as any).__PARALLAX_EXPORT_RENDER__ = (mode:'start'|'restore'|'frame', width?:number, height?:number, ratio?:number, time?:number) => {
@@ -332,6 +345,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     return () => {
       cancelAnimationFrame(frameId); observer.disconnect();
       delete (window as any).__PARALLAX_EXPORT_RENDER__;
+      delete (window as any).__PARALLAX_WAIT_MOTION__;
       [cloudFx,mistFx,dustFx].forEach(fx=>{scene.remove(fx.points);fx.geometry.dispose();fx.material.dispose();});
       scene.remove(fabricGroup); fabricGeometry.dispose(); fabricMaterial.dispose(); surfaceGeometry.dispose(); surfaceMaterial.dispose(); camera.remove(board);
       meshes.current.forEach(mesh => {
@@ -991,6 +1005,7 @@ export default function App() {
         }
         const exportRender = (window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'start'|'restore'|'frame',width?:number,height?:number,ratio?:number,time?:number)=>void)|undefined;
         if (!exportRender) throw new Error('High-resolution scene renderer is not available.');
+        const waitMotion=(window as any).__PARALLAX_WAIT_MOTION__ as (()=>Promise<void>)|undefined;if(waitMotion)await waitMotion();
         exportRender('start',width,height,exportRatio);
         setPlaying(false);
         const stream = capture.call(outputCanvas,0) as MediaStream;
@@ -1034,6 +1049,8 @@ export default function App() {
       encoder.configure(support.config);
       const exportRender = (window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'start'|'restore'|'frame',width?:number,height?:number,ratio?:number,time?:number)=>void)|undefined;
       if (!exportRender) throw new Error('High-resolution scene renderer is not available.');
+      const waitMotion=(window as any).__PARALLAX_WAIT_MOTION__ as (()=>Promise<void>)|undefined;
+      if(waitMotion)await waitMotion();
       exportRender('start', width, height, exportRatio);
       setPlaying(false);
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex++) {
