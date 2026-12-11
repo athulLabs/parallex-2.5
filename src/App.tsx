@@ -227,12 +227,12 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         const pending=layersRef.current.some(layer=>{
           const mesh=meshes.current.get(layer.id);
           if(!mesh||!layer.motionMap)return false;
-          return !mesh.userData.motionMapTexture || (!!layer.freezeMap&&!mesh.userData.freezeMapTexture);
+          return mesh.userData.motionMapReady!==true || (!!layer.freezeMap&&mesh.userData.freezeMapReady!==true);
         });
         if(!pending){await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));return;}
         await new Promise(resolve=>setTimeout(resolve,50));
       }
-      throw new Error('Motion field textures did not finish loading. Reopen Motion Adder and apply again before exporting.');
+      throw new Error('Motion field textures are not fully loaded. Wait for the Motion Adder preview, then export again.');
     };
     // Export directly from the Three.js scene at the requested output resolution.
     // This avoids enlarging the small mobile preview canvas and producing a soft video.
@@ -308,7 +308,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
           motionUniforms.uMotionEnabled.value=layer.motionMap?1:0;
           motionUniforms.uMotionStrength.value=layer.motionStrength??.65;
           motionUniforms.uMotionSpeed.value=layer.motionFieldSpeed??1;
-          motionUniforms.uMotionTime.value=time;
+          if(!(window as any).__PARALLAX_EXPORT_LOCK__)motionUniforms.uMotionTime.value=time;
           const loadMotionTexture=(key:'motionMap'|'freezeMap',uniform:'uMotionMap'|'uFreezeMap')=>{
             const source=layer[key]||'';
             if(mesh.userData[key+'Source']===source)return;
@@ -316,10 +316,15 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
             const previous=mesh.userData[key+'Texture'] as THREE.Texture|undefined;
             if(previous)previous.dispose();
             if(!source){motionUniforms[uniform].value=uniform==='uMotionMap'?new THREE.DataTexture(new Uint8Array([128,128,0,0]),1,1,THREE.RGBAFormat):new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1,THREE.RGBAFormat);motionUniforms[uniform].value.needsUpdate=true;return;}
+            mesh.userData[key+'Ready']=false;
             new THREE.TextureLoader().load(source,texture=>{
               texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;texture.generateMipmaps=false;texture.colorSpace=THREE.NoColorSpace;
               mesh.userData[key+'Texture']=texture;
+              mesh.userData[key+'Ready']=true;
               const active=mesh.userData.motionUniforms;if(active)active[uniform].value=texture;
+            },undefined,()=>{
+              mesh.userData[key+'Ready']=false;
+              console.error('Parallax motion texture failed to load:',key,layer.id);
             });
           };
           loadMotionTexture('motionMap','uMotionMap');loadMotionTexture('freezeMap','uFreezeMap');
@@ -1017,7 +1022,7 @@ export default function App() {
         recorder.start(250);
         try {
           for(let frameIndex=0;frameIndex<totalFrames;frameIndex++){
-            const time=frameIndex/fps;setPlayhead(time);
+            const time=frameIndex/fps;
             await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
             exportRender('frame',undefined,undefined,undefined,time);
             outputContext.drawImage(sourceCanvas,0,0,width,height);
@@ -1056,7 +1061,6 @@ export default function App() {
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex++) {
         if (encodeError) throw encodeError;
         const time = frameIndex / fps;
-        setPlayhead(time);
         await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
         exportRender('frame',undefined,undefined,undefined,time);
         outputContext.drawImage(sourceCanvas, 0, 0, width, height);
