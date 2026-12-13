@@ -68,7 +68,7 @@ const renderTextArtwork = (
   };
   lines.forEach((line,index)=>{
     const atX=lefts[index],atY=yPositions[index];
-    if(stroke&&strokeWidth>0){ctx.strokeStyle=stroke;ctx.lineWidth=strokeWidth*2;drawTracked(line,atX,atY,cursor=>{ctx.strokeText(line,cursor,atY,maxWidth);});}
+    if(stroke&&strokeWidth>0){ctx.strokeStyle=stroke;ctx.lineWidth=strokeWidth*2;if(!tracking)ctx.strokeText(line,atX,atY,maxWidth);else{let cursor=atX;for(const char of [...line]){ctx.strokeText(char,cursor,atY);cursor+=ctx.measureText(char).width+tracking*2;}}}
     ctx.fillStyle=color;
     if(!tracking)ctx.fillText(line,atX,atY,maxWidth);
     else {let cursor=atX;for(const char of [...line]){ctx.fillText(char,cursor,atY);cursor+=ctx.measureText(char).width+tracking*2;}}
