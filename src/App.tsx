@@ -32,9 +32,10 @@ const renderTextArtwork = (
   align:'left'|'center'|'right',stroke:string,strokeWidth:number,
   options:{letterSpacing?:number;lineSpacing?:number;shadowColor?:string;shadowBlur?:number;shadowY?:number;background?:string;backgroundOpacity?:number;backgroundPadding?:number;backgroundRadius?:number;verticalAlign?:'top'|'middle'|'bottom';uppercase?:boolean}={}
 ) => {
-  const canvas=document.createElement('canvas'); canvas.width=1800; canvas.height=1100;
+  const canvas=document.createElement('canvas'); canvas.width=1200; canvas.height=734;
   const ctx=canvas.getContext('2d')!;
-  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.scale(2/3,2/3);
+  ctx.clearRect(0,0,1800,1100);
   const tracking=options.letterSpacing??0, lineGap=options.lineSpacing??1.18;
   const content=(options.uppercase?text.toLocaleUpperCase():text).replace(/\r/g,'');
   const maxWidth=1600, fontSize=size*2;
@@ -840,8 +841,11 @@ export default function App() {
   };
 
   const beginLyricDrag=(e:any,layer:Layer,mode:'move'|'left'|'right')=>{e.preventDefault();e.stopPropagation();recordHistory();setPlaying(false);setSelectedId(layer.id);setTab('animation');const rail=e.currentTarget.closest('.lyrics-track-rail') as HTMLElement;const rect=rail.getBoundingClientRect();lyricDragRef.current={id:layer.id,mode,startX:e.clientX,originalStart:layer.lyricStart??0,originalDuration:layer.lyricDuration??lyricsLineDuration,railWidth:rect.width};e.currentTarget.setPointerCapture(e.pointerId);};
-  const moveLyricDrag=(e:any)=>{const drag=lyricDragRef.current;if(!drag||!e.buttons)return;const delta=(e.clientX-drag.startX)/Math.max(1,drag.railWidth)*duration;setLayers(prev=>prev.map(layer=>{if(layer.id!==drag.id)return layer;let start=drag.originalStart,d=drag.originalDuration;if(drag.mode==='move')start=Math.max(0,Math.min(duration-d,drag.originalStart+delta));if(drag.mode==='left'){const end=drag.originalStart+drag.originalDuration;start=Math.max(0,Math.min(end-.25,drag.originalStart+delta));d=end-start;}if(drag.mode==='right')d=Math.max(.25,Math.min(duration-drag.originalStart,drag.originalDuration+delta));return {...layer,lyricStart:start,lyricDuration:d};}));};
-  const endLyricDrag=()=>{lyricDragRef.current=null;};
+  const lyricDragRafRef=useRef<number|null>(null);
+  const lyricPendingXRef=useRef<number|null>(null);
+  const applyLyricDrag=()=>{const drag=lyricDragRef.current,x=lyricPendingXRef.current;if(!drag||x===null)return;lyricPendingXRef.current=null;const delta=(x-drag.startX)/Math.max(1,drag.railWidth)*duration;setLayers(prev=>{const index=prev.findIndex(layer=>layer.id===drag.id);if(index<0)return prev;const layer=prev[index];let start=drag.originalStart,d=drag.originalDuration;if(drag.mode==='move')start=Math.max(0,Math.min(duration-d,drag.originalStart+delta));if(drag.mode==='left'){const end=drag.originalStart+drag.originalDuration;start=Math.max(0,Math.min(end-.25,drag.originalStart+delta));d=end-start;}if(drag.mode==='right')d=Math.max(.25,Math.min(duration-drag.originalStart,drag.originalDuration+delta));const next=prev.slice();next[index]={...layer,lyricStart:start,lyricDuration:d};return next;});};
+  const moveLyricDrag=(e:any)=>{if(!lyricDragRef.current||!e.buttons)return;lyricPendingXRef.current=e.clientX;if(lyricDragRafRef.current===null)lyricDragRafRef.current=requestAnimationFrame(()=>{lyricDragRafRef.current=null;applyLyricDrag();});};
+  const endLyricDrag=()=>{if(lyricDragRafRef.current!==null){cancelAnimationFrame(lyricDragRafRef.current);lyricDragRafRef.current=null;}applyLyricDrag();lyricDragRef.current=null;lyricPendingXRef.current=null;};
   const addLyricsToScene=()=>{
     const lines=lyricsDraft.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
     if(!lines.length)return;
