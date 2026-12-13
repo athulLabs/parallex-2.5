@@ -1042,3 +1042,19 @@ html, body, #root { width:100%; max-width:100%; overflow-x:hidden; }
  .motion-rebuild .motion-tool-row{grid-template-columns:repeat(5,minmax(0,1fr))!important}
  .motion-rebuild .motion-tool-row button{font-size:9px;gap:3px}
 }
+
+
+/* Lyrics Designer — compact, mobile-first typographic workstation */
+.lyrics-designer{display:flex;flex-direction:column;gap:11px}
+.lyrics-designer .lyrics-presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.lyrics-designer .lyrics-presets button{min-width:0;padding:9px 4px;border:1px solid #39334f;border-radius:8px;background:linear-gradient(145deg,#211d32,#12131e);color:#e9e4f7;font-size:10px;font-weight:700}
+.lyrics-designer .lyrics-presets button:active{border-color:#9b83ed;background:#30264c}
+.lyrics-designer textarea{min-height:112px;line-height:1.55;resize:vertical}
+.lyrics-designer .lyrics-control-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;align-items:end}
+.lyrics-designer .lyrics-control-grid label{min-width:0}
+.lyrics-designer .lyrics-control-grid select{width:100%;min-width:0}
+.lyrics-designer .lyrics-subheading{padding-top:5px;border-top:1px solid #292638;color:#a99acb;font-size:9px;font-weight:800;letter-spacing:1.7px}
+.lyrics-designer .text-style-row{display:flex;align-items:center;gap:8px}
+.lyrics-designer .text-style-row input[type=color],.lyrics-designer .lyrics-control-grid input[type=color]{width:42px;height:34px;padding:3px;border:1px solid #393849;border-radius:7px;background:#171827}
+.lyrics-designer input[type=range]{accent-color:#9b83ed}
+@media(max-width:600px){.lyrics-designer .lyrics-presets button{font-size:9px;padding:9px 2px}.lyrics-designer .lyrics-control-grid{gap:7px}}
