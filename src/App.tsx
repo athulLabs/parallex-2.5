@@ -239,13 +239,35 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     (window as any).__PARALLAX_EXPORT_RENDER__ = (mode:'start'|'restore'|'frame', width?:number, height?:number, ratio?:number, time?:number) => {
       if (mode === 'start' && width && height && ratio) {
         (window as any).__PARALLAX_EXPORT_LOCK__=true;
+        (window as any).__PARALLAX_EXPORT_TIME__=0;
         renderer.setPixelRatio(1);
         renderer.setSize(width, height, false);
         camera.aspect = ratio;
         applyCameraFraming(camera, cameraSettingsRef.current);
         renderer.render(scene, camera);
-      } else if(mode==='frame'){ if(typeof time==='number')meshes.current.forEach(mesh=>{const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;}); renderer.render(scene,camera); } else if (mode === 'restore' && host.current) {
+      } else if(mode==='frame'){
+        if(typeof time==='number'){
+          (window as any).__PARALLAX_EXPORT_TIME__=time;
+          layersRef.current.forEach(layer=>{
+            const mesh=meshes.current.get(layer.id);if(!mesh)return;
+            const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;
+            const speed=Math.max(.05,layer.motionSpeed??1);
+            const phase=(parseInt(layer.id.slice(0,5),36)||0)*.0007;
+            const wave=time*speed+phase;
+            const wind=windRef.current;
+            const windPhase=wave*.28+phase;
+            const motionX=Math.sin(wave)*(layer.motionX??0)+Math.sin(windPhase)*wind.strength*.18*Math.cos(wind.direction);
+            const motionY=Math.sin(wave*.72+.8)*(layer.motionY??0)+Math.sin(windPhase*.8)*wind.strength*.10*Math.sin(wind.direction);
+            const motionRotation=Math.sin(wave*.55)*(layer.motionRotation??0);
+            mesh.position.set(layer.x+motionX,layer.y+motionY,layer.z);
+            mesh.scale.set(layer.scale*(layer.scaleX??1),layer.scale*(layer.scaleY??1),layer.scale*(layer.scaleZ??1));
+            mesh.rotation.z=THREE.MathUtils.degToRad(layer.rotation+motionRotation);
+          });
+        }
+        renderer.render(scene,camera);
+      } else if (mode === 'restore' && host.current) {
         (window as any).__PARALLAX_EXPORT_LOCK__=false;
+        delete (window as any).__PARALLAX_EXPORT_TIME__;
         const w = Math.max(1, host.current.clientWidth);
         const h = Math.max(1, host.current.clientHeight);
         renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
@@ -278,7 +300,9 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     const render = () => {
       frameId = requestAnimationFrame(render);
       const delta=Math.min(motionClock.getDelta(),.04);
-      const time=motionClock.elapsedTime;
+      const exportLock=!!(window as any).__PARALLAX_EXPORT_LOCK__;
+      const exportTime=(window as any).__PARALLAX_EXPORT_TIME__;
+      const time=exportLock&&typeof exportTime==='number'?exportTime:motionClock.elapsedTime;
       meshes.current.forEach(mesh=>{const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;});
       const fx=atmosphereRef.current;
       const wind=windRef.current;
@@ -329,7 +353,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
           };
           loadMotionTexture('motionMap','uMotionMap');loadMotionTexture('freezeMap','uFreezeMap');
         }
-        const isPlaying = playingRef.current;
+        const isPlaying = playingRef.current || exportLock;
         const speed = Math.max(0.05, layer.motionSpeed ?? 1);
         const phase = (parseInt(layer.id.slice(0, 5), 36) || 0) * 0.0007;
         const wave = time * speed + phase;
