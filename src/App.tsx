@@ -248,6 +248,8 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       } else if(mode==='frame'){
         if(typeof time==='number'){
           (window as any).__PARALLAX_EXPORT_TIME__=time;
+          const cameraAtTime=(window as any).__PARALLAX_EXPORT_CAMERA__ as CameraTransform|undefined;
+          if(cameraAtTime)applyCameraFraming(camera,cameraAtTime);
           layersRef.current.forEach(layer=>{
             const mesh=meshes.current.get(layer.id);if(!mesh)return;
             const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;
@@ -268,6 +270,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       } else if (mode === 'restore' && host.current) {
         (window as any).__PARALLAX_EXPORT_LOCK__=false;
         delete (window as any).__PARALLAX_EXPORT_TIME__;
+        delete (window as any).__PARALLAX_EXPORT_CAMERA__;
         const w = Math.max(1, host.current.clientWidth);
         const h = Math.max(1, host.current.clientHeight);
         renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
@@ -1088,6 +1091,20 @@ export default function App() {
       for (let frameIndex = 0; frameIndex < totalFrames; frameIndex++) {
         if (encodeError) throw encodeError;
         const time = frameIndex / fps;
+        const cameraFrames=[...keyframes].sort((a,b)=>a.time-b.time);
+        const cameraBefore=[...cameraFrames].reverse().find(frame=>frame.time<=time)??cameraFrames[0];
+        const cameraAfter=cameraFrames.find(frame=>frame.time>=time)??cameraFrames[cameraFrames.length-1];
+        const cameraSpan=cameraAfter.time-cameraBefore.time;
+        const cameraRaw=cameraSpan<=0?0:Math.max(0,Math.min(1,(time-cameraBefore.time)/cameraSpan));
+        const cameraT=cameraRaw*cameraRaw*(3-2*cameraRaw);
+        const ca=cameraBefore.camera, cb=cameraAfter.camera;
+        (window as any).__PARALLAX_EXPORT_CAMERA__={
+          x:ca.x+(cb.x-ca.x)*cameraT,y:ca.y+(cb.y-ca.y)*cameraT,
+          zoom:ca.zoom+(cb.zoom-ca.zoom)*cameraT,z:(ca.z??20)+((cb.z??20)-(ca.z??20))*cameraT,
+          roll:(ca.roll??0)+((cb.roll??0)-(ca.roll??0))*cameraT,
+          yaw:(ca.yaw??0)+((cb.yaw??0)-(ca.yaw??0))*cameraT,
+          pitch:(ca.pitch??0)+((cb.pitch??0)-(ca.pitch??0))*cameraT
+        };
         await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
         exportRender('frame',undefined,undefined,undefined,time);
         outputContext.drawImage(sourceCanvas, 0, 0, width, height);
