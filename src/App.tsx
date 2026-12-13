@@ -709,6 +709,7 @@ export default function App() {
   const [duration, setDuration] = useState(10);
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const lyricDragRef=useRef<any>(null);
   const [windStrength, setWindStrength] = useState(0);
   const [windDirection, setWindDirection] = useState(0);
   const [atmosphere, setAtmosphere] = useState({clouds:false,mist:false,dust:false,intensity:1});
@@ -838,6 +839,9 @@ export default function App() {
     };
   };
 
+  const beginLyricDrag=(e:any,layer:Layer,mode:'move'|'left'|'right')=>{e.preventDefault();e.stopPropagation();recordHistory();setPlaying(false);setSelectedId(layer.id);setTab('animation');const rail=e.currentTarget.parentElement as HTMLElement;const rect=rail.getBoundingClientRect();lyricDragRef.current={id:layer.id,mode,startX:e.clientX,originalStart:layer.lyricStart??0,originalDuration:layer.lyricDuration??lyricsLineDuration,railWidth:rect.width};e.currentTarget.setPointerCapture(e.pointerId);};
+  const moveLyricDrag=(e:any)=>{const drag=lyricDragRef.current;if(!drag||!e.buttons)return;const delta=(e.clientX-drag.startX)/Math.max(1,drag.railWidth)*duration;setLayers(prev=>prev.map(layer=>{if(layer.id!==drag.id)return layer;let start=drag.originalStart,d=drag.originalDuration;if(drag.mode==='move')start=Math.max(0,Math.min(duration-d,drag.originalStart+delta));if(drag.mode==='left'){const end=drag.originalStart+drag.originalDuration;start=Math.max(0,Math.min(end-.25,drag.originalStart+delta));d=end-start;}if(drag.mode==='right')d=Math.max(.25,Math.min(duration-drag.originalStart,drag.originalDuration+delta));return {...layer,lyricStart:start,lyricDuration:d};}));};
+  const endLyricDrag=()=>{lyricDragRef.current=null;};
   const addLyricsToScene=()=>{
     const lines=lyricsDraft.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
     if(!lines.length)return;
@@ -1339,6 +1343,7 @@ export default function App() {
               </div>;
             })}
             {!layers.length&&<div className="layer-track-empty">Import artwork to create animation tracks.</div>}
+            {layers.some(layer=>layer.lyricStart!==undefined)&&<div className="lyrics-track-section"><div className="lyrics-track-heading"><b><ListMusic size={13}/> LYRICS TRACK</b><small>Drag clips to move · drag edges to trim</small></div>{[...layers].filter(layer=>layer.lyricStart!==undefined).sort((a,b)=>(a.lyricStart??0)-(b.lyricStart??0)).map(layer=><div className={'lyrics-track-row '+(selectedId===layer.id?'active':'')} key={'lyric-track-'+layer.id}><button type="button" className="lyrics-track-label" onClick={()=>{setSelectedId(layer.id);setPlayhead(layer.lyricStart??0);setPlaying(false);}} title={layer.textContent||layer.name}><b>{layer.name}</b><small>{(layer.lyricStart??0).toFixed(1)}s · {(layer.lyricDuration??3).toFixed(1)}s</small></button><div className="lyrics-track-rail" onPointerMove={moveLyricDrag} onPointerUp={endLyricDrag} onPointerCancel={endLyricDrag} onPointerDown={e=>{const rect=e.currentTarget.getBoundingClientRect();setPlayhead(Math.max(0,Math.min(duration,(e.clientX-rect.left)/rect.width*duration)));setPlaying(false);}}><div className="lyrics-track-clip" style={{left:((layer.lyricStart??0)/duration*100)+'%',width:(Math.max(.25,layer.lyricDuration??3)/duration*100)+'%'}} onPointerDown={e=>beginLyricDrag(e,layer,'move')} onClick={()=>{setSelectedId(layer.id);setPlayhead(layer.lyricStart??0);}} title={layer.textContent||layer.name}><span className="lyrics-trim-handle left" onPointerDown={e=>beginLyricDrag(e,layer,'left')}/><span className="lyrics-clip-text">{layer.textContent||layer.name}</span><span className="lyrics-trim-handle right" onPointerDown={e=>beginLyricDrag(e,layer,'right')}/></div><span className="lyrics-track-playhead" style={{left:(playhead/duration*100)+'%'}}/></div></div>)}</div>}
           </div>
           {selected ? <div className="animation-property-group">
             <div className="animation-track-title"><b>{selected.name.toUpperCase()} · TRANSFORM</b><small>Set the value, then add a keyframe</small></div>
