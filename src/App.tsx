@@ -7,7 +7,7 @@ import Library from './Library';
 import {
   Upload, Layers3, Image as ImageIcon, Move3D, SlidersHorizontal, Eye, EyeOff,
   Lock, Unlock, Trash2, Copy, Plus, Play, Undo2, Redo2, Maximize2, Download, FolderOpen,
-  ZoomIn, ZoomOut, RotateCcw, Film, Settings2, Scan, Pause, CircleDot, SkipBack, Camera, KeyRound, Sparkles
+  ZoomIn, ZoomOut, RotateCcw, Film, Settings2, Scan, Pause, CircleDot, SkipBack, Camera, KeyRound, Sparkles, ListMusic
 , Waves, Wind, ArrowUpRight} from 'lucide-react';
 
 type Transform = { x:number; y:number; z:number; scale:number; scaleX?:number; scaleY?:number; scaleZ?:number; rotation:number; opacity:number };
@@ -22,7 +22,7 @@ type Layer = {
   x: number; y: number; z: number; scale: number; scaleX?: number; scaleY?: number; scaleZ?: number; rotation: number;
   visible: boolean; locked: boolean; opacity: number; width: number; height: number; isVideo?: boolean;
   motionX?: number; motionY?: number; motionRotation?: number; motionSpeed?: number; motionMap?: string; freezeMap?: string; motionFieldSpeed?: number; motionStrength?: number; slot?: number;
-  textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; textLetterSpacing?: number; textLineSpacing?: number; textShadowColor?: string; textShadowBlur?: number; textShadowY?: number; textBackground?: string; textBackgroundOpacity?: number; textBackgroundPadding?: number; textBackgroundRadius?: number; textVerticalAlign?: 'top'|'middle'|'bottom'; textUppercase?: boolean; fx?:LayerFx;
+  textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; textLetterSpacing?: number; textLineSpacing?: number; textShadowColor?: string; textShadowBlur?: number; textShadowY?: number; textBackground?: string; textBackgroundOpacity?: number; textBackgroundPadding?: number; textBackgroundRadius?: number; textVerticalAlign?: 'top'|'middle'|'bottom'; textUppercase?: boolean; lyricStart?:number; lyricDuration?:number; fx?:LayerFx;
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
 const renderTextArtwork = (
@@ -301,7 +301,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
             const motionRotation=Math.sin(wave*.55)*(layer.motionRotation??0);
             mesh.position.set(layer.x+motionX,layer.y+motionY,layer.z);
             mesh.scale.set(layer.scale*(layer.scaleX??1),layer.scale*(layer.scaleY??1),layer.scale*(layer.scaleZ??1));
-            mesh.rotation.z=THREE.MathUtils.degToRad(layer.rotation+motionRotation);
+            mesh.rotation.z=THREE.MathUtils.degToRad(layer.rotation+motionRotation);mesh.visible=layer.visible&&(layer.lyricStart===undefined||(time>=layer.lyricStart&&time<layer.lyricStart+(layer.lyricDuration??3)));
           });
         }
         renderer.render(scene,camera);
@@ -409,7 +409,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         mesh.position.set(layer.x + motionX, layer.y + motionY, layer.z);
         mesh.scale.set(layer.scale*(layer.scaleX??1),layer.scale*(layer.scaleY??1),layer.scale*(layer.scaleZ??1));
         mesh.rotation.z = THREE.MathUtils.degToRad(layer.rotation + motionRotation);
-        mesh.visible = layer.visible;
+        mesh.visible = layer.visible && (layer.lyricStart===undefined || (playheadRef.current>=layer.lyricStart && playheadRef.current<layer.lyricStart+(layer.lyricDuration??3)));
         mesh.renderOrder = Math.round((layer.z + 8) * 100);
       });
       renderer.render(scene, camera);
@@ -692,6 +692,13 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [motionClipboard,setMotionClipboard] = useState<{sourceId:string;sourceName:string;points:{time:number;transform:Transform}[]}|null>(null);
   const [motionStatus,setMotionStatus] = useState('');
+  const [lyricsOpen,setLyricsOpen]=useState(false);
+  const [lyricsDraft,setLyricsDraft]=useState('');
+  const [lyricsFont,setLyricsFont]=useState('Georgia');
+  const [lyricsSize,setLyricsSize]=useState(88);
+  const [lyricsColor,setLyricsColor]=useState('#fff1d6');
+  const [lyricsLineDuration,setLyricsLineDuration]=useState(2.8);
+  const [lyricsGap,setLyricsGap]=useState(.25);
   const [tab, setTab] = useState<'layers'|'properties'|'environment'|'animation'|'fx'>('layers');
   const [fxSubTab,setFxSubTab]=useState<'effects'|'filters'|'motion'>('effects');
   const [projectName, setProjectName] = useState('Untitled Scene');
@@ -829,6 +836,20 @@ export default function App() {
     };
   };
 
+  const addLyricsToScene=()=>{
+    const lines=lyricsDraft.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+    if(!lines.length)return;
+    recordHistory();
+    const base=Math.max(playhead,...layers.filter(layer=>layer.lyricStart!==undefined).map(layer=>(layer.lyricStart??0)+(layer.lyricDuration??lyricsLineDuration)+lyricsGap));
+    const made:Layer[]=lines.map((line,index)=>{
+      const start=base+index*(lyricsLineDuration+lyricsGap);
+      const font=lyricsFont,size=lyricsSize,color=lyricsColor;
+      const textUrl=renderTextArtwork(line,font,size,color,true,false,'center','#000000',0,{shadowColor:'#000000',shadowBlur:12,verticalAlign:'middle'});
+      const z=layers.length*.02+index*.001;
+      return {id:uid(),name:'Lyric '+String(index+1).padStart(2,'0'),fileName:'lyric-line.png',url:textUrl,...getLayerSpawnPosition(z),z,scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1,textContent:line,textFont:font,textSize:size,textColor:color,textBold:true,textItalic:false,textAlign:'center',textStroke:'#000000',textStrokeWidth:0,textLetterSpacing:0,textLineSpacing:1.18,textShadowColor:'#000000',textShadowBlur:12,textShadowY:0,textBackground:'#080a12',textBackgroundOpacity:0,textBackgroundPadding:28,textBackgroundRadius:18,textVerticalAlign:'middle',textUppercase:false,lyricStart:start,lyricDuration:lyricsLineDuration} as Layer;
+    });
+    setLayers(prev=>[...prev,...made]);setSelectedId(made[0]?.id??null);setTab('layers');setLyricsOpen(false);setPlayhead(base);setDuration(v=>Math.max(v,base+lines.length*(lyricsLineDuration+lyricsGap)));
+  };
   const addTextLayer = () => {
     recordHistory();
     const text='Your Text';
@@ -1215,7 +1236,8 @@ export default function App() {
     }
   };
 
-  return <main className="app-shell">
+  return <main className="app-shell">\n    {lyricsOpen&&<div className="lyrics-modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)setLyricsOpen(false);}}><section className="lyrics-modal" role="dialog" aria-modal="true" aria-label="Lyrics Adder"><header><div><b><ListMusic size={17}/> LYRICS ADDER</b><small>Add sequential lyric layers directly to this 2.5D scene</small></div><button onClick={()=>setLyricsOpen(false)} aria-label="Close">×</button></header><textarea value={lyricsDraft} onChange={e=>setLyricsDraft(e.target.value)} rows={7} placeholder={'Paste lyrics here — one line per row…\nEach line becomes its own scene layer.'}/><div className="lyrics-modal-grid"><label>Font<select value={lyricsFont} onChange={e=>setLyricsFont(e.target.value)}><option>Georgia</option><option>Arial</option><option>Times New Roman</option><option>Trebuchet MS</option><option>Impact</option><option>Verdana</option></select></label><label>Font size <b>{lyricsSize}</b><input type="range" min="36" max="150" step="2" value={lyricsSize} onChange={e=>setLyricsSize(+e.target.value)}/></label><label>Text colour<input type="color" value={lyricsColor} onChange={e=>setLyricsColor(e.target.value)}/></label><label>Line duration <b>{lyricsLineDuration.toFixed(1)}s</b><input type="range" min="1" max="8" step=".1" value={lyricsLineDuration} onChange={e=>setLyricsLineDuration(+e.target.value)}/></label><label>Gap between lines <b>{lyricsGap.toFixed(1)}s</b><input type="range" min="0" max="2" step=".1" value={lyricsGap} onChange={e=>setLyricsGap(+e.target.value)}/></label></div><footer><span>{lyricsDraft.split(/\r?\n/).filter(line=>line.trim()).length} separate scene layers</span><button onClick={addLyricsToScene} disabled={!lyricsDraft.trim()}><Plus size={15}/> Add lyrics to scene</button></footer></section></div>}
+
     <header className="topbar">
       <div className="brand"><div className="brand-mark">P</div><div><b>PARALLAX</b><small>2.5 CINEMATIC STUDIO</small></div></div>
       <div className="project-title"><input value={projectName} onChange={e=>setProjectName(e.target.value)} aria-label="Project name"/><span className="saved-dot"/><small>SESSION</small></div>
@@ -1232,7 +1254,7 @@ export default function App() {
         <div className="rail-bottom"><button className="rail-item" onClick={()=>setSettingsOpen(true)}><Settings2/><span>Settings</span></button></div>
       </aside>
       <section className="editor-main">
-        <div className="scene-toolbar"><div><span className="eyebrow">SCENE EDITOR</span><strong>Composition</strong></div><div className="toolbar-right"><button type="button" className="wide-secondary text-add-button" onClick={addTextLayer}>＋ Add Text</button><label className="format-control"><span>FORMAT</span><select className="format-select" value={aspectRatio} onChange={e=>{recordHistory();setAspectRatio(e.target.value);setCameraTransform(v=>({...v,x:0,y:0,z:20,zoom:1,roll:0}));}} aria-label="Composition aspect ratio">{Object.keys(ASPECT_RATIOS).map(r=><option key={r} value={r}>{r} {r==='9:16'?'Portrait':r==='16:9'?'Landscape':r==='1:1'?'Square':r==='4:5'?'Portrait':'Portrait'}</option>)}</select></label><button type="button" className="fit-toolbar-btn" title="Fit composition to canvas" onClick={()=>{const reset={x:0,y:0,zoom:1,z:20,roll:0,yaw:0,pitch:0};cameraTransformRef.current=reset;setCameraTransform(reset);setLiveEditTime(null);}}><Scan size={14}/><span>FIT</span></button><button className="small-icon" title="Full preview" aria-label="Open full preview" onClick={()=>{const el=document.querySelector(".viewport") as HTMLElement|null;if(!el)return;const request=el.requestFullscreen||((el as any).webkitRequestFullscreen);if(request)request.call(el);else alert("Full-screen preview is not supported by this browser.");}}><Maximize2 size={15}/></button></div></div>
+        <div className="scene-toolbar"><div><span className="eyebrow">SCENE EDITOR</span><strong>Composition</strong></div><div className="toolbar-right"><button type="button" className="wide-secondary text-add-button" onClick={addTextLayer}>＋ Add Text</button><button type="button" className="wide-secondary lyrics-add-button" onClick={()=>setLyricsOpen(true)}><ListMusic size={14}/> Lyrics Adder</button><label className="format-control"><span>FORMAT</span><select className="format-select" value={aspectRatio} onChange={e=>{recordHistory();setAspectRatio(e.target.value);setCameraTransform(v=>({...v,x:0,y:0,z:20,zoom:1,roll:0}));}} aria-label="Composition aspect ratio">{Object.keys(ASPECT_RATIOS).map(r=><option key={r} value={r}>{r} {r==='9:16'?'Portrait':r==='16:9'?'Landscape':r==='1:1'?'Square':r==='4:5'?'Portrait':'Portrait'}</option>)}</select></label><button type="button" className="fit-toolbar-btn" title="Fit composition to canvas" onClick={()=>{const reset={x:0,y:0,zoom:1,z:20,roll:0,yaw:0,pitch:0};cameraTransformRef.current=reset;setCameraTransform(reset);setLiveEditTime(null);}}><Scan size={14}/><span>FIT</span></button><button className="small-icon" title="Full preview" aria-label="Open full preview" onClick={()=>{const el=document.querySelector(".viewport") as HTMLElement|null;if(!el)return;const request=el.requestFullscreen||((el as any).webkitRequestFullscreen);if(request)request.call(el);else alert("Full-screen preview is not supported by this browser.");}}><Maximize2 size={15}/></button></div></div>
         <Viewport aspectRatio={aspectRatio} layers={animatedLayers} selectedId={selectedId} onSelect={id=>{setSelectedId(id);setTab('properties');}} onMove={(id,x,y)=>updateLayer(id,{x,y})} onMoveEnd={commitCurrentKeyframe} onCameraZoom={zoom=>updateCamera({zoom})} onCameraPan={patch=>updateCamera(patch)} onCameraReset={()=>{const reset={x:0,y:0,zoom:1,z:20,roll:0,yaw:0,pitch:0};cameraTransformRef.current=reset;setCameraTransform(reset);setLiveEditTime(null);}} cameraTransform={animatedCamera} playing={playing} playhead={playhead} windStrength={windStrength} windDirection={windDirection} atmosphere={atmosphere} environment={environment}/>
         <div className="six-layer-dock" aria-label="Six individual scene layer upload slots">
           <div className="six-layer-heading"><b>SCENE DEPTH</b><span>Upload one asset into each layer</span></div>
