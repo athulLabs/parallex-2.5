@@ -299,6 +299,9 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     const motionClock = new THREE.Clock();
     const render = () => {
       frameId = requestAnimationFrame(render);
+      // Export owns the scene while it renders deterministic frames. Do not let
+      // the live RAF loop write layer transforms or motion uniforms concurrently.
+      if ((window as any).__PARALLAX_EXPORT_LOCK__) return;
       const delta=Math.min(motionClock.getDelta(),.04);
       const exportLock=!!(window as any).__PARALLAX_EXPORT_LOCK__;
       const exportTime=(window as any).__PARALLAX_EXPORT_TIME__;
