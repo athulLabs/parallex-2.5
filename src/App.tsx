@@ -25,6 +25,8 @@ type Layer = {
   textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; textLetterSpacing?: number; textLineSpacing?: number; textShadowColor?: string; textShadowBlur?: number; textShadowY?: number; textBackground?: string; textBackgroundOpacity?: number; textBackgroundPadding?: number; textBackgroundRadius?: number; textVerticalAlign?: 'top'|'middle'|'bottom'; textUppercase?: boolean; lyricStart?:number; lyricDuration?:number; fx?:LayerFx;
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
+const lyricAlpha=(layer:Layer,time:number)=>{if(layer.lyricStart===undefined)return 1;const local=time-layer.lyricStart,d=Math.max(.1,layer.lyricDuration??3),edge=Math.min(.55,d*.3);let alpha=1;if(layer.lyricIn==='Fade')alpha=Math.min(alpha,Math.max(0,local/edge));if(layer.lyricOut==='Fade')alpha=Math.min(alpha,Math.max(0,(d-local)/edge));return Math.max(0,Math.min(1,alpha));};
+
 const renderTextArtwork = (
   text:string,font:string,size:number,color:string,bold:boolean,italic:boolean,
   align:'left'|'center'|'right',stroke:string,strokeWidth:number,
@@ -301,7 +303,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
             const motionRotation=Math.sin(wave*.55)*(layer.motionRotation??0);
             mesh.position.set(layer.x+motionX,layer.y+motionY,layer.z);
             mesh.scale.set(layer.scale*(layer.scaleX??1),layer.scale*(layer.scaleY??1),layer.scale*(layer.scaleZ??1));
-            mesh.rotation.z=THREE.MathUtils.degToRad(layer.rotation+motionRotation);mesh.visible=layer.visible&&(layer.lyricStart===undefined||(time>=layer.lyricStart&&time<layer.lyricStart+(layer.lyricDuration??3)));
+            mesh.rotation.z=THREE.MathUtils.degToRad(layer.rotation+motionRotation);mesh.visible=layer.visible&&(layer.lyricStart===undefined||(time>=layer.lyricStart&&time<layer.lyricStart+(layer.lyricDuration??3)));(mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*lyricAlpha(layer,time);
           });
         }
         renderer.render(scene,camera);
@@ -409,7 +411,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         mesh.position.set(layer.x + motionX, layer.y + motionY, layer.z);
         mesh.scale.set(layer.scale*(layer.scaleX??1),layer.scale*(layer.scaleY??1),layer.scale*(layer.scaleZ??1));
         mesh.rotation.z = THREE.MathUtils.degToRad(layer.rotation + motionRotation);
-        mesh.visible = layer.visible && (layer.lyricStart===undefined || (playheadRef.current>=layer.lyricStart && playheadRef.current<layer.lyricStart+(layer.lyricDuration??3)));
+        mesh.visible = layer.visible && (layer.lyricStart===undefined || (playheadRef.current>=layer.lyricStart && playheadRef.current<layer.lyricStart+(layer.lyricDuration??3)));\n        (mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*lyricAlpha(layer,playheadRef.current);
         mesh.renderOrder = Math.round((layer.z + 8) * 100);
       });
       renderer.render(scene, camera);
