@@ -22,20 +22,58 @@ type Layer = {
   x: number; y: number; z: number; scale: number; scaleX?: number; scaleY?: number; scaleZ?: number; rotation: number;
   visible: boolean; locked: boolean; opacity: number; width: number; height: number; isVideo?: boolean;
   motionX?: number; motionY?: number; motionRotation?: number; motionSpeed?: number; motionMap?: string; freezeMap?: string; motionFieldSpeed?: number; motionStrength?: number; slot?: number;
-  textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; fx?:LayerFx;
+  textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; textLetterSpacing?: number; textLineSpacing?: number; textShadowColor?: string; textShadowBlur?: number; textShadowY?: number; textBackground?: string; textBackgroundOpacity?: number; textBackgroundPadding?: number; textBackgroundRadius?: number; textVerticalAlign?: 'top'|'middle'|'bottom'; textUppercase?: boolean; fx?:LayerFx;
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
-const renderTextArtwork = (text:string,font:string,size:number,color:string,bold:boolean,italic:boolean,align:'left'|'center'|'right',stroke:string,strokeWidth:number) => {
-  const canvas=document.createElement('canvas'); canvas.width=1600; canvas.height=600;
+const renderTextArtwork = (
+  text:string,font:string,size:number,color:string,bold:boolean,italic:boolean,
+  align:'left'|'center'|'right',stroke:string,strokeWidth:number,
+  options:{letterSpacing?:number;lineSpacing?:number;shadowColor?:string;shadowBlur?:number;shadowY?:number;background?:string;backgroundOpacity?:number;backgroundPadding?:number;backgroundRadius?:number;verticalAlign?:'top'|'middle'|'bottom';uppercase?:boolean}={}
+) => {
+  const canvas=document.createElement('canvas'); canvas.width=1800; canvas.height=1100;
   const ctx=canvas.getContext('2d')!;
   ctx.clearRect(0,0,canvas.width,canvas.height);
-  ctx.textAlign=align; ctx.textBaseline='middle';
-  ctx.font=`${italic?'italic ':''}${bold?'700 ':'400 '}${size*2}px "${font}"`;
-  ctx.lineJoin='round'; ctx.lineWidth=strokeWidth*2;
-  const x=align==='left'?70:align==='right'?1530:800;
-  const lines=text.split('\n').slice(0,4), lineHeight=size*2.25;
-  const startY=300-((lines.length-1)*lineHeight)/2;
-  lines.forEach((line,index)=>{if(stroke&&strokeWidth>0){ctx.strokeStyle=stroke;ctx.strokeText(line,x,startY+index*lineHeight,1460);}ctx.fillStyle=color;ctx.fillText(line,x,startY+index*lineHeight,1460);});
+  const tracking=options.letterSpacing??0, lineGap=options.lineSpacing??1.18;
+  const content=(options.uppercase?text.toLocaleUpperCase():text).replace(/\r/g,'');
+  const maxWidth=1600, fontSize=size*2;
+  ctx.font=`${italic?'italic ':''}${bold?'700 ':'400 '}${fontSize}px "${font}", sans-serif`;
+  ctx.textBaseline='middle'; ctx.textAlign='left'; ctx.lineJoin='round';
+  const measure=(value:string)=>{if(!tracking)return ctx.measureText(value).width;return [...value].reduce((sum,char)=>sum+ctx.measureText(char).width,0)+Math.max(0,[...value].length-1)*tracking*2;};
+  const wrap=(value:string)=>{
+    const words=value.split(/\s+/);const result:string[]=[];let line='';
+    words.forEach(word=>{const candidate=line?line+' '+word:word;if(line&&measure(candidate)>maxWidth){result.push(line);line=word;}else line=candidate;});
+    result.push(line);return result;
+  };
+  const lines=content.split('\n').flatMap(line=>wrap(line));
+  const lineHeight=fontSize*lineGap, totalHeight=Math.max(lineHeight,lines.length*lineHeight);
+  const widths=lines.map(measure), widest=Math.max(0,...widths);
+  const x=align==='left'?100:align==='right'?1700:900;
+  const top=options.verticalAlign==='top'?100:options.verticalAlign==='bottom'?1000-totalHeight:550-totalHeight/2;
+  const yPositions=lines.map((_,i)=>top+lineHeight/2+i*lineHeight);
+  const lefts=lines.map((_,i)=>align==='left'?x:align==='right'?x-widths[i]:x-widths[i]/2);
+  if(options.background&&options.backgroundOpacity){
+    const pad=(options.backgroundPadding??28)*2;
+    const left=Math.max(24,Math.min(...lefts)-pad), right=Math.min(1776,Math.max(...lefts.map((v,i)=>v+widths[i]))+pad);
+    const topBox=Math.max(24,top-pad), bottomBox=Math.min(1076,top+totalHeight+pad);
+    ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,options.backgroundOpacity));ctx.fillStyle=options.background;
+    const radius=Math.max(0,(options.backgroundRadius??18)*2);
+    ctx.beginPath();if(typeof ctx.roundRect==='function')ctx.roundRect(left,topBox,right-left,bottomBox-topBox,radius);else ctx.rect(left,topBox,right-left,bottomBox-topBox);
+    ctx.fill();ctx.restore();
+  }
+  ctx.save();
+  ctx.shadowColor=options.shadowColor??'#000000';ctx.shadowBlur=(options.shadowBlur??0)*2;ctx.shadowOffsetY=(options.shadowY??0)*2;
+  const drawTracked=(line:string,atX:number,atY:number,paint:(x:number)=>void)=>{
+    if(!tracking){paint(atX);return;}
+    let cursor=atX;for(const char of [...line]){paint(cursor);cursor+=ctx.measureText(char).width+tracking*2;}
+  };
+  lines.forEach((line,index)=>{
+    const atX=lefts[index],atY=yPositions[index];
+    if(stroke&&strokeWidth>0){ctx.strokeStyle=stroke;ctx.lineWidth=strokeWidth*2;drawTracked(line,atX,atY,cursor=>{ctx.strokeText(line,cursor,atY,maxWidth);});}
+    ctx.fillStyle=color;
+    if(!tracking)ctx.fillText(line,atX,atY,maxWidth);
+    else {let cursor=atX;for(const char of [...line]){ctx.fillText(char,cursor,atY);cursor+=ctx.measureText(char).width+tracking*2;}}
+  });
+  ctx.restore();
   return canvas.toDataURL('image/png');
 };
 const BOARD_H = 7.2;
@@ -795,13 +833,13 @@ export default function App() {
     recordHistory();
     const text='Your Text';
     const font='Arial', size=96, color='#ffffff';
-    const layer:Layer={id:uid(),name:'Text',fileName:'text-layer.png',url:renderTextArtwork(text,font,size,color,true,false,'center','#000000',0),...getLayerSpawnPosition(layers.length*.02),z:layers.length*.02,scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1,textContent:text,textFont:font,textSize:size,textColor:color,textBold:true,textItalic:false,textAlign:'center',textStroke:'#000000',textStrokeWidth:0};
+    const layer:Layer={id:uid(),name:'Text',fileName:'text-layer.png',url:renderTextArtwork(text,font,size,color,true,false,'center','#000000',0),...getLayerSpawnPosition(layers.length*.02),z:layers.length*.02,scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1,textContent:text,textFont:font,textSize:size,textColor:color,textBold:true,textItalic:false,textAlign:'center',textStroke:'#000000',textStrokeWidth:0,textLetterSpacing:0,textLineSpacing:1.18,textShadowColor:'#000000',textShadowBlur:0,textShadowY:0,textBackground:'#080a12',textBackgroundOpacity:0,textBackgroundPadding:28,textBackgroundRadius:18,textVerticalAlign:'middle',textUppercase:false};
     setLayers(prev=>[...prev,layer]);setSelectedId(layer.id);setTab('properties');
   };
   const updateTextLayer = (patch:Partial<Layer>) => {
     if(!selected?.textContent && selected?.textContent!=='')return;
     const next={...selected,...patch};
-    const url=renderTextArtwork(next.textContent??'Text',next.textFont??'Arial',next.textSize??96,next.textColor??'#ffffff',next.textBold??false,next.textItalic??false,next.textAlign??'center',next.textStroke??'#000000',next.textStrokeWidth??0);
+    const url=renderTextArtwork(next.textContent??'Text',next.textFont??'Arial',next.textSize??96,next.textColor??'#ffffff',next.textBold??false,next.textItalic??false,next.textAlign??'center',next.textStroke??'#000000',next.textStrokeWidth??0,{letterSpacing:next.textLetterSpacing??0,lineSpacing:next.textLineSpacing??1.18,shadowColor:next.textShadowColor??'#000000',shadowBlur:next.textShadowBlur??0,shadowY:next.textShadowY??0,background:next.textBackground??'#080a12',backgroundOpacity:next.textBackgroundOpacity??0,backgroundPadding:next.textBackgroundPadding??28,backgroundRadius:next.textBackgroundRadius??18,verticalAlign:next.textVerticalAlign??'middle',uppercase:next.textUppercase??false});
     updateLayer(selected.id,{...patch,url});
   };
   const importFiles = (files: FileList | null) => {
@@ -1306,15 +1344,40 @@ export default function App() {
         </div> : <div className="properties-panel">{selected ? <>
           <div className="panel-heading"><div><span className="eyebrow">SELECTED LAYER</span><strong>{selected.name}</strong></div><button className="danger-icon" title="Delete layer" onClick={()=>removeLayer(selected.id)}><Trash2 size={16}/></button></div>
           <label className="layer-name-field">Layer name<input type="text" value={selected.name} maxLength={64} onChange={e=>updateSelected({name:e.target.value})} placeholder="Name this layer"/></label>
-          {selected.textContent!==undefined && <section className="text-editor-card">
-            <div className="world-divider"><span>TEXT EDITOR</span></div>
-            <label>Text<textarea rows={3} value={selected.textContent} onChange={e=>updateTextLayer({textContent:e.target.value})} placeholder="Type your text"/></label>
-            <label>Font<select value={selected.textFont??'Arial'} onChange={e=>updateTextLayer({textFont:e.target.value})}><option>Arial</option><option>Georgia</option><option>Times New Roman</option><option>Verdana</option><option>Trebuchet MS</option><option>Courier New</option></select></label>
+          {selected.textContent!==undefined && <section className="text-editor-card lyrics-designer">
+            <div className="world-divider"><span>LYRICS DESIGNER</span></div>
+            <div className="lyrics-presets">
+              <button type="button" onClick={()=>updateTextLayer({textFont:'Georgia',textSize:100,textColor:'#f7e7ce',textBold:false,textItalic:false,textAlign:'center',textLetterSpacing:1.2,textLineSpacing:1.28,textShadowBlur:3,textShadowY:2,textBackgroundOpacity:0,textUppercase:false})}>Cinematic</button>
+              <button type="button" onClick={()=>updateTextLayer({textFont:'Arial',textSize:88,textColor:'#ffffff',textBold:true,textItalic:false,textAlign:'center',textLetterSpacing:2,textLineSpacing:1.12,textShadowBlur:0,textBackgroundOpacity:0,textUppercase:true})}>Bold</button>
+              <button type="button" onClick={()=>updateTextLayer({textFont:'Georgia',textSize:92,textColor:'#f2d7a0',textBold:false,textItalic:true,textAlign:'center',textLetterSpacing:.4,textLineSpacing:1.35,textShadowBlur:5,textShadowY:2,textBackgroundOpacity:.2,textUppercase:false})}>Romantic</button>
+              <button type="button" onClick={()=>updateTextLayer({textFont:'Courier New',textSize:78,textColor:'#e6e8f0',textBold:false,textItalic:false,textAlign:'left',textLetterSpacing:1.5,textLineSpacing:1.2,textShadowBlur:0,textBackgroundOpacity:.55,textBackground:'#080a12',textUppercase:false})}>Minimal</button>
+            </div>
+            <label>Lyrics / text<textarea rows={5} value={selected.textContent} onChange={e=>updateTextLayer({textContent:e.target.value})} placeholder="Write each lyric line on a new line"/></label>
+            <div className="lyrics-control-grid">
+              <label>Typeface<select value={selected.textFont??'Arial'} onChange={e=>updateTextLayer({textFont:e.target.value})}><option>Arial</option><option>Georgia</option><option>Times New Roman</option><option>Verdana</option><option>Trebuchet MS</option><option>Courier New</option><option>Impact</option><option>serif</option><option>sans-serif</option><option>monospace</option><option>cursive</option></select></label>
+              <label>Alignment<select value={selected.textAlign??'center'} onChange={e=>updateTextLayer({textAlign:e.target.value as 'left'|'center'|'right'})}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+            </div>
             <label>Size <b>{selected.textSize??96}px</b><input type="range" min="24" max="180" step="2" value={selected.textSize??96} onChange={e=>updateTextLayer({textSize:+e.target.value})}/></label>
-            <label>Text colour <input type="color" value={selected.textColor??'#ffffff'} onChange={e=>updateTextLayer({textColor:e.target.value})}/></label>
-            <div className="text-style-row"><button type="button" className={selected.textBold?'selected':''} onClick={()=>updateTextLayer({textBold:!selected.textBold})}><b>B</b></button><button type="button" className={selected.textItalic?'selected':''} onClick={()=>updateTextLayer({textItalic:!selected.textItalic})}><i>I</i></button><select value={selected.textAlign??'center'} onChange={e=>updateTextLayer({textAlign:e.target.value as 'left'|'center'|'right'})}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></div>
-            <label>Outline colour <input type="color" value={selected.textStroke??'#000000'} onChange={e=>updateTextLayer({textStroke:e.target.value})}/></label>
+            <div className="text-style-row"><button type="button" className={selected.textBold?'selected':''} onClick={()=>updateTextLayer({textBold:!selected.textBold})}><b>B</b></button><button type="button" className={selected.textItalic?'selected':''} onClick={()=>updateTextLayer({textItalic:!selected.textItalic})}><i>I</i></button><button type="button" className={selected.textUppercase?'selected':''} onClick={()=>updateTextLayer({textUppercase:!selected.textUppercase})}>AA</button><input aria-label="Text colour" type="color" value={selected.textColor??'#ffffff'} onChange={e=>updateTextLayer({textColor:e.target.value})}/></div>
+            <div className="lyrics-subheading">TYPE SPACING</div>
+            <label>Letter spacing <b>{(selected.textLetterSpacing??0).toFixed(1)}</b><input type="range" min="-1" max="8" step=".1" value={selected.textLetterSpacing??0} onChange={e=>updateTextLayer({textLetterSpacing:+e.target.value})}/></label>
+            <label>Line spacing <b>{(selected.textLineSpacing??1.18).toFixed(2)}×</b><input type="range" min=".8" max="2" step=".02" value={selected.textLineSpacing??1.18} onChange={e=>updateTextLayer({textLineSpacing:+e.target.value})}/></label>
+            <div className="lyrics-subheading">DEPTH & FINISH</div>
+            <div className="lyrics-control-grid">
+              <label>Outline <input type="color" value={selected.textStroke??'#000000'} onChange={e=>updateTextLayer({textStroke:e.target.value})}/></label>
+              <label>Shadow <input type="color" value={selected.textShadowColor??'#000000'} onChange={e=>updateTextLayer({textShadowColor:e.target.value})}/></label>
+            </div>
             <label>Outline width <b>{selected.textStrokeWidth??0}</b><input type="range" min="0" max="12" step="1" value={selected.textStrokeWidth??0} onChange={e=>updateTextLayer({textStrokeWidth:+e.target.value})}/></label>
+            <label>Shadow softness <b>{selected.textShadowBlur??0}</b><input type="range" min="0" max="32" step="1" value={selected.textShadowBlur??0} onChange={e=>updateTextLayer({textShadowBlur:+e.target.value})}/></label>
+            <label>Shadow distance <b>{selected.textShadowY??0}</b><input type="range" min="-20" max="30" step="1" value={selected.textShadowY??0} onChange={e=>updateTextLayer({textShadowY:+e.target.value})}/></label>
+            <div className="lyrics-subheading">BACKGROUND PLATE</div>
+            <div className="lyrics-control-grid">
+              <label>Plate colour <input type="color" value={selected.textBackground??'#080a12'} onChange={e=>updateTextLayer({textBackground:e.target.value})}/></label>
+              <label>Vertical position<select value={selected.textVerticalAlign??'middle'} onChange={e=>updateTextLayer({textVerticalAlign:e.target.value as 'top'|'middle'|'bottom'})}><option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option></select></label>
+            </div>
+            <label>Plate opacity <b>{Math.round((selected.textBackgroundOpacity??0)*100)}%</b><input type="range" min="0" max="1" step=".02" value={selected.textBackgroundOpacity??0} onChange={e=>updateTextLayer({textBackgroundOpacity:+e.target.value})}/></label>
+            <label>Plate padding <b>{selected.textBackgroundPadding??28}</b><input type="range" min="0" max="80" step="2" value={selected.textBackgroundPadding??28} onChange={e=>updateTextLayer({textBackgroundPadding:+e.target.value})}/></label>
+            <label>Corner roundness <b>{selected.textBackgroundRadius??18}</b><input type="range" min="0" max="48" step="2" value={selected.textBackgroundRadius??18} onChange={e=>updateTextLayer({textBackgroundRadius:+e.target.value})}/></label>
           </section>}
           <p className="properties-hint">Transform and animation controls are in the Animate tab.</p>
           <div className="camera-control-card layer-motion-card"><div><Wind size={14}/> Scene wind <small>Global motion while playing</small></div>
