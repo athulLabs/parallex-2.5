@@ -721,6 +721,7 @@ export default function App() {
   cameraTransformRef.current = cameraTransform;
   const [aspectRatio,setAspectRatio]=useState('9:16');
   const [exportResolution,setExportResolution]=useState<'1080p'|'2K'|'4K'>('1080p');
+  const [renderingImage,setRenderingImage]=useState(false);
   const [selectedKeyframeId,setSelectedKeyframeId]=useState<string|null>(null);
   const [liveEditTime, setLiveEditTime] = useState<number | null>(null);
   const [hydrated,setHydrated]=useState(false);
@@ -1046,6 +1047,42 @@ export default function App() {
       alert('Could not save this project. Try removing very large images and saving again.');
     }
   };
+  const renderHighQualityImage = async () => {
+    const sourceCanvas=document.querySelector('.viewport canvas') as HTMLCanvasElement|null;
+    if(!sourceCanvas){alert('The scene preview is not ready yet.');return;}
+    const ratio=ASPECT_RATIOS[aspectRatio]??(9/16);
+    const scale=exportResolution==='4K'?2:exportResolution==='2K'?4/3:1;
+    const align16=(v:number)=>Math.max(16,Math.floor(v/16)*16);
+    let width:number,height:number;
+    if(Math.abs(ratio-1)<.001){width=height=align16(1080*scale);}
+    else if(ratio>1){width=align16(1920*scale);height=align16(width/ratio);}
+    else {width=align16(1080*scale);height=align16(width/ratio);}
+    const render=(window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'start'|'restore'|'frame',width?:number,height?:number,ratio?:number,time?:number)=>void)|undefined;
+    if(!render){alert('High-resolution scene renderer is not ready.');return;}
+    setRenderingImage(true);setPlaying(false);
+    try{
+      const waitMotion=(window as any).__PARALLAX_WAIT_MOTION__ as (()=>Promise<void>)|undefined;
+      if(waitMotion)await waitMotion();
+      await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+      render('start',width,height,ratio);
+      render('frame',undefined,undefined,undefined,playhead);
+      const blob:Blob=await new Promise((resolve,reject)=>sourceCanvas.toBlob(value=>value?resolve(value):reject(new Error('PNG rendering returned an empty image.')),'image/png'));
+      if(!blob.size)throw new Error('The PNG image is empty.');
+      const url=URL.createObjectURL(blob);
+      const link=document.createElement('a');
+      link.href=url;
+      link.download=(projectName.trim()||'parallax-scene').replace(/[^a-z0-9-_]+/gi,'-')+`-${exportResolution}.png`;
+      document.body.appendChild(link);link.click();link.remove();
+      window.setTimeout(()=>URL.revokeObjectURL(url),10000);
+      alert(`PNG image rendered at ${width} × ${height}.`);
+    }catch(error){
+      console.error('PARALLAX PNG render failed:',error);
+      alert(error instanceof Error?'Image render failed: '+error.message:'Image render failed. Please try again.');
+    }finally{
+      try{render('restore');}catch{/* keep editor available */}
+      setRenderingImage(false);
+    }
+  };
   const exportVideo = async () => {
     const sourceCanvas = document.querySelector('.viewport canvas') as HTMLCanvasElement | null;
     if (!sourceCanvas) { alert('The preview is not ready yet.'); return; }
@@ -1252,7 +1289,7 @@ export default function App() {
     <header className="topbar">
       <div className="brand"><div className="brand-mark">P</div><div><b>PARALLAX</b><small>2.5 CINEMATIC STUDIO</small></div></div>
       <div className="project-title"><input value={projectName} onChange={e=>setProjectName(e.target.value)} aria-label="Project name"/><span className="saved-dot"/><small>SESSION</small></div>
-      <div className="top-actions"><button className="icon-btn" title="Open PARALLAX project" onClick={()=>projectFileRef.current?.click()}><FolderOpen size={17}/></button><button className="icon-btn" title="Open content library" aria-label="Open content library" onClick={()=>setLibraryOpen(true)}><Layers3 size={17}/></button><button className="icon-btn" title="Save project JSON" onClick={saveProject}><Download size={17}/></button><button className="icon-btn mobile-hidden" title="Undo" aria-label="Undo" disabled={undoStack.current.length===0} onClick={undo}><Undo2 size={17}/></button><button className="icon-btn mobile-hidden" title="Redo" aria-label="Redo" disabled={redoStack.current.length===0} onClick={redo}><Redo2 size={17}/></button><label className="format-control export-resolution-control"><span>EXPORT</span><select className="format-select" value={exportResolution} onChange={e=>setExportResolution(e.target.value as '1080p'|'2K'|'4K')} aria-label="Export resolution"><option value="1080p">1080p</option><option value="2K">2K</option><option value="4K">4K</option></select></label><button className="export-btn" onClick={exportVideo} title={`Export MP4 at ${exportResolution}`}><Film size={15}/> Export Video</button></div>
+      <div className="top-actions"><button className="icon-btn" title="Open PARALLAX project" onClick={()=>projectFileRef.current?.click()}><FolderOpen size={17}/></button><button className="icon-btn" title="Open content library" aria-label="Open content library" onClick={()=>setLibraryOpen(true)}><Layers3 size={17}/></button><button className="icon-btn" title="Save project JSON" onClick={saveProject}><Download size={17}/></button><button className="icon-btn mobile-hidden" title="Undo" aria-label="Undo" disabled={undoStack.current.length===0} onClick={undo}><Undo2 size={17}/></button><button className="icon-btn mobile-hidden" title="Redo" aria-label="Redo" disabled={redoStack.current.length===0} onClick={redo}><Redo2 size={17}/></button><label className="format-control export-resolution-control"><span>EXPORT</span><select className="format-select" value={exportResolution} onChange={e=>setExportResolution(e.target.value as '1080p'|'2K'|'4K')} aria-label="Export resolution"><option value="1080p">1080p</option><option value="2K">2K</option><option value="4K">4K</option></select></label><button className="export-btn image-render-btn" onClick={renderHighQualityImage} disabled={renderingImage} title={`Render PNG at ${exportResolution}`}><ImageIcon size={15}/>{renderingImage?'Rendering…':'Render Image'}</button><button className="export-btn" onClick={exportVideo} title={`Export MP4 at ${exportResolution}`}><Film size={15}/> Export Video</button></div>
     </header>
     <div className="workspace">
       <aside className="left-rail">
