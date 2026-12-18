@@ -1123,3 +1123,7 @@ html, body, #root { width:100%; max-width:100%; overflow-x:hidden; }
 .app-shell > .lyrics-modal-backdrop .lyrics-modal > footer button{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;min-height:36px!important;padding:0 11px!important;border:1px solid #9d82ed!important;border-radius:8px!important;background:#7655cf!important;color:#fff!important;font-size:10px!important;font-weight:700!important;white-space:nowrap!important}
 .app-shell > .lyrics-modal-backdrop .lyrics-modal > footer button:disabled{opacity:.4!important}
 @media(max-width:600px){.app-shell > .lyrics-modal-backdrop{align-items:center!important;padding:10px!important}.app-shell > .lyrics-modal-backdrop > .lyrics-modal{width:calc(100vw - 20px)!important;padding:13px!important;gap:10px!important}.app-shell > .lyrics-modal-backdrop .lyrics-modal-grid{gap:9px!important}.app-shell > .lyrics-modal-backdrop .lyrics-modal > footer{align-items:stretch!important}.app-shell > .lyrics-modal-backdrop .lyrics-modal > footer button{flex:1!important;white-space:normal!important}}
+
+.image-render-btn{border-color:#8b72c5!important;background:linear-gradient(120deg,#44345f,#29213d)!important;color:#f0e8ff!important}
+.image-render-btn:disabled{opacity:.65;cursor:progress}
+@media(max-width:600px){.image-render-btn{min-width:0;padding-inline:8px;font-size:10px}.image-render-btn svg{width:14px;height:14px}}
