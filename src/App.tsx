@@ -414,7 +414,8 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         const loopAngle=(isPlaying?(time*(layer.loopSpeed??1)*360)%360:0);
         const loopRad=THREE.MathUtils.degToRad(loopAngle);
         mesh.rotation.set(layer.loopAxis==='vertical'?loopRad:0,layer.loopAxis==='horizontal'?loopRad:0,THREE.MathUtils.degToRad(layer.rotation+motionRotation)+(layer.loopAxis==='spin'?loopRad:0));
-        mesh.visible = layer.visible && (layer.lyricStart===undefined || (playheadRef.current>=layer.lyricStart && playheadRef.current<layer.lyricStart+(layer.lyricDuration??3)));\n        (mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*((layer.loopOpacity??100)/100)*lyricAlpha(layer,playheadRef.current);
+        mesh.visible = layer.visible && (layer.lyricStart===undefined || (playheadRef.current>=layer.lyricStart && playheadRef.current<layer.lyricStart+(layer.lyricDuration??3)));
+        (mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*((layer.loopOpacity??100)/100)*lyricAlpha(layer,playheadRef.current);
         mesh.renderOrder = Math.round((layer.z + 8) * 100);
       });
       renderer.render(scene, camera);
