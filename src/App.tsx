@@ -304,7 +304,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
             const motionRotation=Math.sin(wave*.55)*(layer.motionRotation??0);
             mesh.position.set(layer.x+motionX,layer.y+motionY,layer.z);
             mesh.scale.set(layer.scale*(layer.scaleX??1),layer.scale*(layer.scaleY??1),layer.scale*(layer.scaleZ??1));
-            const loopAngle=(time*(layer.loopSpeed??1)*360)%360;const loopRad=THREE.MathUtils.degToRad(loopAngle);mesh.rotation.set(layer.loopAxis==='vertical'?loopRad:0,layer.loopAxis==='horizontal'?loopRad:0,THREE.MathUtils.degToRad(layer.rotation+motionRotation)+(layer.loopAxis==='spin'?loopRad:0));mesh.visible=layer.visible&&(layer.lyricStart===undefined||(time>=layer.lyricStart&&time<layer.lyricStart+(layer.lyricDuration??3)));(mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*((layer.loopOpacity??100)/100)*lyricAlpha(layer,time);(mesh.material as THREE.MeshBasicMaterial).color.setScalar((layer.loopBrightness??1)+(layer.loopGlow??0)*.65);
+            const loopAngle=(time*(layer.loopSpeed??1)*360)%360;const loopRad=THREE.MathUtils.degToRad(loopAngle);mesh.rotation.set(layer.loopAxis==='vertical'?loopRad:0,layer.loopAxis==='horizontal'?loopRad:0,THREE.MathUtils.degToRad(layer.rotation+motionRotation)+(layer.loopAxis==='spin'?loopRad:0));mesh.visible=layer.visible&&(layer.lyricStart===undefined||(time>=layer.lyricStart&&time<layer.lyricStart+(layer.lyricDuration??3)));(mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*((layer.loopOpacity??100)/100)*lyricAlpha(layer,time);
           });
         }
         renderer.render(scene,camera);
@@ -414,7 +414,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         const loopAngle=(isPlaying?(time*(layer.loopSpeed??1)*360)%360:0);
         const loopRad=THREE.MathUtils.degToRad(loopAngle);
         mesh.rotation.set(layer.loopAxis==='vertical'?loopRad:0,layer.loopAxis==='horizontal'?loopRad:0,THREE.MathUtils.degToRad(layer.rotation+motionRotation)+(layer.loopAxis==='spin'?loopRad:0));
-        mesh.visible = layer.visible && (layer.lyricStart===undefined || (playheadRef.current>=layer.lyricStart && playheadRef.current<layer.lyricStart+(layer.lyricDuration??3)));\n        (mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*((layer.loopOpacity??100)/100)*lyricAlpha(layer,playheadRef.current);(mesh.material as THREE.MeshBasicMaterial).color.setScalar(layer.loopBrightness??1);
+        mesh.visible = layer.visible && (layer.lyricStart===undefined || (playheadRef.current>=layer.lyricStart && playheadRef.current<layer.lyricStart+(layer.lyricDuration??3)));\n        (mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*((layer.loopOpacity??100)/100)*lyricAlpha(layer,playheadRef.current);
         mesh.renderOrder = Math.round((layer.z + 8) * 100);
       });
       renderer.render(scene, camera);
@@ -588,8 +588,8 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       if(uniforms){
         const ids:Record<string,number>={none:0,cinematic:1,vintage:2,monochrome:3,warm:4,cool:5,teal:6,faded:7,dreamy:8};
         uniforms.uFxFilter.value=ids[fx.filter]??0;uniforms.uFxAmount.value=fx.filterAmount;
-        uniforms.uFxBrightness.value=fx.brightness;uniforms.uFxContrast.value=fx.contrast;uniforms.uFxSaturation.value=fx.saturation;
-        uniforms.uFxWarmth.value=fx.warmth;uniforms.uFxGlow.value=fx.glow;uniforms.uFxBlur.value=fx.blur;
+        uniforms.uFxBrightness.value=fx.brightness*(layer.loopBrightness??1);uniforms.uFxContrast.value=fx.contrast;uniforms.uFxSaturation.value=fx.saturation;
+        uniforms.uFxWarmth.value=fx.warmth;uniforms.uFxGlow.value=Math.max(fx.glow,layer.loopGlow??0);uniforms.uFxBlur.value=fx.blur;
         uniforms.uFxGrain.value=fx.grain;uniforms.uFxVignette.value=fx.vignette;uniforms.uFxGlitch.value=fx.glitch;uniforms.uFxRgb.value=fx.rgbSplit;
       }
       (mesh.material as THREE.MeshBasicMaterial).opacity = layer.opacity / 100;
