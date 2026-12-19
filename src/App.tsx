@@ -304,7 +304,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
             const motionRotation=Math.sin(wave*.55)*(layer.motionRotation??0);
             mesh.position.set(layer.x+motionX,layer.y+motionY,layer.z);
             mesh.scale.set(layer.scale*(layer.scaleX??1),layer.scale*(layer.scaleY??1),layer.scale*(layer.scaleZ??1));
-            const loopAngle=(time*(layer.loopSpeed??1)*360)%360;const loopRad=THREE.MathUtils.degToRad(loopAngle);mesh.rotation.set(layer.loopAxis==='vertical'?loopRad:0,layer.loopAxis==='horizontal'?loopRad:0,THREE.MathUtils.degToRad(layer.rotation+motionRotation)+(layer.loopAxis==='spin'?loopRad:0));mesh.visible=layer.visible&&(layer.lyricStart===undefined||(time>=layer.lyricStart&&time<layer.lyricStart+(layer.lyricDuration??3)));(mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*((layer.loopOpacity??100)/100)*lyricAlpha(layer,time);(mesh.material as THREE.MeshBasicMaterial).color.setScalar(layer.loopBrightness??1);
+            const loopAngle=(time*(layer.loopSpeed??1)*360)%360;const loopRad=THREE.MathUtils.degToRad(loopAngle);mesh.rotation.set(layer.loopAxis==='vertical'?loopRad:0,layer.loopAxis==='horizontal'?loopRad:0,THREE.MathUtils.degToRad(layer.rotation+motionRotation)+(layer.loopAxis==='spin'?loopRad:0));mesh.visible=layer.visible&&(layer.lyricStart===undefined||(time>=layer.lyricStart&&time<layer.lyricStart+(layer.lyricDuration??3)));(mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*((layer.loopOpacity??100)/100)*lyricAlpha(layer,time);(mesh.material as THREE.MeshBasicMaterial).color.setScalar((layer.loopBrightness??1)+(layer.loopGlow??0)*.65);
           });
         }
         renderer.render(scene,camera);
@@ -910,6 +910,7 @@ export default function App() {
     const evaluated = animatedLayers.find(layer => layer.id === id);
     setLayers(prev => prev.map(layer => layer.id === id ? {...layer,...(evaluated ?? {}),...patch} : layer));
   };
+  const updateLoopLive=(patch:Partial<Layer>)=>{if(!selectedId)return;setLayers(prev=>prev.map(layer=>layer.id===selectedId?{...layer,...patch}:layer));};
   const updateSelected = (patch: Partial<Layer>) => { if (selectedId) updateLayer(selectedId,patch); };
   const evaluateLayerTransformAt = (layerId:string,time:number):Transform|null => {
     const points=[...keyframes].filter(frame=>frame.layers[layerId]).sort((a,b)=>a.time-b.time);
@@ -1343,13 +1344,13 @@ export default function App() {
         {tab==='loop' ? <div className="properties-panel loop-panel">
           <div className="panel-heading"><div><span className="eyebrow">CONTINUOUS MOTION</span><strong>Infinite Loop</strong></div><span className="animation-duration">LOOP</span></div>
           {!selected ? <div className="layer-empty"><RotateCcw size={22}/><b>Select a layer first</b><span>Loop animation applies independently to the selected scene layer.</span><button onClick={()=>setTab('layers')}>Choose layer</button></div> : <>
-            <div className="fx-target-row"><span className="track-kind image"><RotateCcw size={13}/></span><div><b>{selected.name}</b><small>Repeats continuously while the scene plays</small></div><button type="button" onClick={()=>updateSelected({loopAxis:'none',loopSpeed:1,loopBrightness:1,loopGlow:0,loopOpacity:100})}>Reset</button></div>
-            <div className="loop-axis-grid">{([['none','Off'],['horizontal','Horizontal 360°'],['vertical','Vertical 360°'],['spin','2D Spin']] as const).map(([value,label])=><button type="button" key={value} className={(selected.loopAxis??'none')===value?'active':''} onClick={()=>updateSelected({loopAxis:value})}>{label}</button>)}</div>
+            <div className="fx-target-row"><span className="track-kind image"><RotateCcw size={13}/></span><div><b>{selected.name}</b><small>Repeats continuously while the scene plays</small></div><button type="button" onClick={()=>{recordHistory();updateSelected({loopAxis:'none',loopSpeed:1,loopBrightness:1,loopGlow:0,loopOpacity:100});}}>Reset</button></div>
+            <div className="loop-axis-grid">{([['none','Off'],['horizontal','Horizontal 360°'],['vertical','Vertical 360°'],['spin','2D Spin']] as const).map(([value,label])=><button type="button" key={value} className={(selected.loopAxis??'none')===value?'active':''} onClick={()=>{recordHistory();updateSelected({loopAxis:value});}}>{label}</button>)}</div>
             <div className="loop-controls">
-              <label className="fx-slider"><span>Loop speed</span><b>{(selected.loopSpeed??1).toFixed(1)}×</b><input type="range" min=".1" max="3" step=".05" value={selected.loopSpeed??1} onChange={e=>updateSelected({loopSpeed:+e.target.value})}/></label>
-              <label className="fx-slider"><span>Brightness</span><b>{Math.round((selected.loopBrightness??1)*100)}%</b><input type="range" min=".5" max="2" step=".01" value={selected.loopBrightness??1} onChange={e=>updateSelected({loopBrightness:+e.target.value})}/></label>
-              <label className="fx-slider"><span>Glow</span><b>{Math.round((selected.loopGlow??0)*100)}%</b><input type="range" min="0" max="1" step=".01" value={selected.loopGlow??0} onChange={e=>updateSelected({loopGlow:+e.target.value})}/></label>
-              <label className="fx-slider"><span>Opacity</span><b>{Math.round(selected.loopOpacity??100)}%</b><input type="range" min="0" max="100" step="1" value={selected.loopOpacity??100} onChange={e=>updateSelected({loopOpacity:+e.target.value})}/></label>
+              <label className="fx-slider"><span>Loop speed</span><b>{(selected.loopSpeed??1).toFixed(1)}×</b><input type="range" min=".1" max="3" step=".05" value={selected.loopSpeed??1} onPointerDown={()=>recordHistory()} onChange={e=>updateLoopLive({loopSpeed:+e.target.value})}/></label>
+              <label className="fx-slider"><span>Brightness</span><b>{Math.round((selected.loopBrightness??1)*100)}%</b><input type="range" min=".5" max="2" step=".01" value={selected.loopBrightness??1} onPointerDown={()=>recordHistory()} onChange={e=>updateLoopLive({loopBrightness:+e.target.value})}/></label>
+              <label className="fx-slider"><span>Glow</span><b>{Math.round((selected.loopGlow??0)*100)}%</b><input type="range" min="0" max="1" step=".01" value={selected.loopGlow??0} onPointerDown={()=>recordHistory()} onChange={e=>updateLoopLive({loopGlow:+e.target.value})}/></label>
+              <label className="fx-slider"><span>Opacity</span><b>{Math.round(selected.loopOpacity??100)}%</b><input type="range" min="0" max="100" step="1" value={selected.loopOpacity??100} onPointerDown={()=>recordHistory()} onChange={e=>updateLoopLive({loopOpacity:+e.target.value})}/></label>
             </div>
             <p className="loop-help">Loops have no end point. They continue for the full scene duration and are included in image/video rendering.</p>
           </>}
