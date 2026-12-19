@@ -22,7 +22,7 @@ type Layer = {
   x: number; y: number; z: number; scale: number; scaleX?: number; scaleY?: number; scaleZ?: number; rotation: number;
   visible: boolean; locked: boolean; opacity: number; width: number; height: number; isVideo?: boolean;
   motionX?: number; motionY?: number; motionRotation?: number; motionSpeed?: number; motionMap?: string; freezeMap?: string; motionFieldSpeed?: number; motionStrength?: number; slot?: number;
-  textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; textLetterSpacing?: number; textLineSpacing?: number; textShadowColor?: string; textShadowBlur?: number; textShadowY?: number; textBackground?: string; textBackgroundOpacity?: number; textBackgroundPadding?: number; textBackgroundRadius?: number; textVerticalAlign?: 'top'|'middle'|'bottom'; textUppercase?: boolean; lyricStart?:number; lyricDuration?:number; lyricIn?:string; lyricOut?:string; fx?:LayerFx;
+  textContent?: string; textFont?: string; textSize?: number; textColor?: string; textBold?: boolean; textItalic?: boolean; textAlign?: 'left'|'center'|'right'; textStroke?: string; textStrokeWidth?: number; textLetterSpacing?: number; textLineSpacing?: number; textShadowColor?: string; textShadowBlur?: number; textShadowY?: number; textBackground?: string; textBackgroundOpacity?: number; textBackgroundPadding?: number; textBackgroundRadius?: number; textVerticalAlign?: 'top'|'middle'|'bottom'; textUppercase?: boolean; lyricStart?:number; lyricDuration?:number; lyricIn?:string; lyricOut?:string; loopAxis?:'none'|'horizontal'|'vertical'|'spin'; loopSpeed?:number; loopBrightness?:number; loopGlow?:number; loopOpacity?:number; fx?:LayerFx;
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
 const lyricAlpha=(layer:Layer,time:number)=>{if(layer.lyricStart===undefined)return 1;const local=time-layer.lyricStart,d=Math.max(.1,layer.lyricDuration??3),edge=Math.min(.55,d*.3);let alpha=1;if(layer.lyricIn==='Fade')alpha=Math.min(alpha,Math.max(0,local/edge));if(layer.lyricOut==='Fade')alpha=Math.min(alpha,Math.max(0,(d-local)/edge));return Math.max(0,Math.min(1,alpha));};
@@ -304,7 +304,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
             const motionRotation=Math.sin(wave*.55)*(layer.motionRotation??0);
             mesh.position.set(layer.x+motionX,layer.y+motionY,layer.z);
             mesh.scale.set(layer.scale*(layer.scaleX??1),layer.scale*(layer.scaleY??1),layer.scale*(layer.scaleZ??1));
-            mesh.rotation.z=THREE.MathUtils.degToRad(layer.rotation+motionRotation);mesh.visible=layer.visible&&(layer.lyricStart===undefined||(time>=layer.lyricStart&&time<layer.lyricStart+(layer.lyricDuration??3)));(mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*lyricAlpha(layer,time);
+            const loopAngle=(time*(layer.loopSpeed??1)*360)%360;const loopRad=THREE.MathUtils.degToRad(loopAngle);mesh.rotation.set(layer.loopAxis==='vertical'?loopRad:0,layer.loopAxis==='horizontal'?loopRad:0,THREE.MathUtils.degToRad(layer.rotation+motionRotation)+(layer.loopAxis==='spin'?loopRad:0));mesh.visible=layer.visible&&(layer.lyricStart===undefined||(time>=layer.lyricStart&&time<layer.lyricStart+(layer.lyricDuration??3)));(mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*((layer.loopOpacity??100)/100)*lyricAlpha(layer,time);(mesh.material as THREE.MeshBasicMaterial).color.setScalar(layer.loopBrightness??1);
           });
         }
         renderer.render(scene,camera);
@@ -411,8 +411,10 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         const motionRotation = isPlaying ? Math.sin(wave * 0.55) * (layer.motionRotation ?? 0) : 0;
         mesh.position.set(layer.x + motionX, layer.y + motionY, layer.z);
         mesh.scale.set(layer.scale*(layer.scaleX??1),layer.scale*(layer.scaleY??1),layer.scale*(layer.scaleZ??1));
-        mesh.rotation.z = THREE.MathUtils.degToRad(layer.rotation + motionRotation);
-        mesh.visible = layer.visible && (layer.lyricStart===undefined || (playheadRef.current>=layer.lyricStart && playheadRef.current<layer.lyricStart+(layer.lyricDuration??3)));\n        (mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*lyricAlpha(layer,playheadRef.current);
+        const loopAngle=(isPlaying?(time*(layer.loopSpeed??1)*360)%360:0);
+        const loopRad=THREE.MathUtils.degToRad(loopAngle);
+        mesh.rotation.set(layer.loopAxis==='vertical'?loopRad:0,layer.loopAxis==='horizontal'?loopRad:0,THREE.MathUtils.degToRad(layer.rotation+motionRotation)+(layer.loopAxis==='spin'?loopRad:0));
+        mesh.visible = layer.visible && (layer.lyricStart===undefined || (playheadRef.current>=layer.lyricStart && playheadRef.current<layer.lyricStart+(layer.lyricDuration??3)));\n        (mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*((layer.loopOpacity??100)/100)*lyricAlpha(layer,playheadRef.current);(mesh.material as THREE.MeshBasicMaterial).color.setScalar(layer.loopBrightness??1);
         mesh.renderOrder = Math.round((layer.z + 8) * 100);
       });
       renderer.render(scene, camera);
@@ -702,7 +704,7 @@ export default function App() {
   const [lyricsColor,setLyricsColor]=useState('#fff1d6');
   const [lyricsLineDuration,setLyricsLineDuration]=useState(2.8);
   const [lyricsGap,setLyricsGap]=useState(.25);
-  const [tab, setTab] = useState<'layers'|'properties'|'environment'|'animation'|'fx'>('layers');
+  const [tab, setTab] = useState<'layers'|'properties'|'environment'|'animation'|'fx'|'loop'>('layers');
   const [fxSubTab,setFxSubTab]=useState<'effects'|'filters'|'motion'>('effects');
   const [projectName, setProjectName] = useState('Untitled Scene');
   const [maskLayerId, setMaskLayerId] = useState<string | null>(null);
@@ -1337,8 +1339,21 @@ export default function App() {
  </div>
        </section>
       <aside className="inspector">
-        <div className="inspector-tabs"><button className={tab==='layers'?'chosen':''} onClick={()=>setTab('layers')}><Layers3 size={15}/> Layers</button><button className={tab==='properties'?'chosen':''} onClick={()=>setTab('properties')}><SlidersHorizontal size={15}/> Properties</button><button className={tab==='animation'?'chosen':''} onClick={()=>setTab('animation')}><Film size={15}/> Animate</button><button className={tab==='fx'?'chosen':''} onClick={()=>setTab('fx')}><Sparkles size={15}/> FX</button><button className={tab==='environment'?'chosen':''} onClick={()=>setTab('environment')}><Waves size={15}/> World</button></div>
-        {tab==='fx' ? <div className="properties-panel fx-panel">
+        <div className="inspector-tabs"><button className={tab==='layers'?'chosen':''} onClick={()=>setTab('layers')}><Layers3 size={15}/> Layers</button><button className={tab==='properties'?'chosen':''} onClick={()=>setTab('properties')}><SlidersHorizontal size={15}/> Properties</button><button className={tab==='animation'?'chosen':''} onClick={()=>setTab('animation')}><Film size={15}/> Animate</button><button className={tab==='fx'?'chosen':''} onClick={()=>setTab('fx')}><Sparkles size={15}/> FX</button><button className={tab==='loop'?'chosen':''} onClick={()=>setTab('loop')}><RotateCcw size={15}/> Loop</button><button className={tab==='environment'?'chosen':''} onClick={()=>setTab('environment')}><Waves size={15}/> World</button></div>
+        {tab==='loop' ? <div className="properties-panel loop-panel">
+          <div className="panel-heading"><div><span className="eyebrow">CONTINUOUS MOTION</span><strong>Infinite Loop</strong></div><span className="animation-duration">LOOP</span></div>
+          {!selected ? <div className="layer-empty"><RotateCcw size={22}/><b>Select a layer first</b><span>Loop animation applies independently to the selected scene layer.</span><button onClick={()=>setTab('layers')}>Choose layer</button></div> : <>
+            <div className="fx-target-row"><span className="track-kind image"><RotateCcw size={13}/></span><div><b>{selected.name}</b><small>Repeats continuously while the scene plays</small></div><button type="button" onClick={()=>updateSelected({loopAxis:'none',loopSpeed:1,loopBrightness:1,loopGlow:0,loopOpacity:100})}>Reset</button></div>
+            <div className="loop-axis-grid">{([['none','Off'],['horizontal','Horizontal 360°'],['vertical','Vertical 360°'],['spin','2D Spin']] as const).map(([value,label])=><button type="button" key={value} className={(selected.loopAxis??'none')===value?'active':''} onClick={()=>updateSelected({loopAxis:value})}>{label}</button>)}</div>
+            <div className="loop-controls">
+              <label className="fx-slider"><span>Loop speed</span><b>{(selected.loopSpeed??1).toFixed(1)}×</b><input type="range" min=".1" max="3" step=".05" value={selected.loopSpeed??1} onChange={e=>updateSelected({loopSpeed:+e.target.value})}/></label>
+              <label className="fx-slider"><span>Brightness</span><b>{Math.round((selected.loopBrightness??1)*100)}%</b><input type="range" min=".5" max="2" step=".01" value={selected.loopBrightness??1} onChange={e=>updateSelected({loopBrightness:+e.target.value})}/></label>
+              <label className="fx-slider"><span>Glow</span><b>{Math.round((selected.loopGlow??0)*100)}%</b><input type="range" min="0" max="1" step=".01" value={selected.loopGlow??0} onChange={e=>updateSelected({loopGlow:+e.target.value})}/></label>
+              <label className="fx-slider"><span>Opacity</span><b>{Math.round(selected.loopOpacity??100)}%</b><input type="range" min="0" max="100" step="1" value={selected.loopOpacity??100} onChange={e=>updateSelected({loopOpacity:+e.target.value})}/></label>
+            </div>
+            <p className="loop-help">Loops have no end point. They continue for the full scene duration and are included in image/video rendering.</p>
+          </>}
+        </div> :         {tab==='fx' ? <div className="properties-panel fx-panel">
           <div className="panel-heading"><div><span className="eyebrow">SELECTED LAYER ONLY</span><strong>FX Studio</strong></div><span className="fx-active-badge">{selected?selected.name:'NO LAYER'}</span></div>
           <div className="fx-subtabs"><button className={fxSubTab==='effects'?'active':''} onClick={()=>setFxSubTab('effects')}>Effects</button><button className={fxSubTab==='filters'?'active':''} onClick={()=>setFxSubTab('filters')}>Filters</button><button className={fxSubTab==='motion'?'active':''} onClick={()=>setFxSubTab('motion')}>Motion</button></div>
           {!selected ? <div className="layer-empty"><Sparkles size={22}/><b>Select a layer first</b><span>FX controls apply only to the selected layer.</span><button onClick={()=>setTab('layers')}>Choose layer</button></div> : <>
