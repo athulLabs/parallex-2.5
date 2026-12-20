@@ -32,9 +32,9 @@ const renderTextArtwork = (
   align:'left'|'center'|'right',stroke:string,strokeWidth:number,
   options:{letterSpacing?:number;lineSpacing?:number;shadowColor?:string;shadowBlur?:number;shadowY?:number;background?:string;backgroundOpacity?:number;backgroundPadding?:number;backgroundRadius?:number;verticalAlign?:'top'|'middle'|'bottom';uppercase?:boolean}={}
 ) => {
-  const canvas=document.createElement('canvas'); canvas.width=1200; canvas.height=734;
+  const canvas=document.createElement('canvas'); canvas.width=2400; canvas.height=1468;
   const ctx=canvas.getContext('2d')!;
-  ctx.scale(2/3,2/3);
+  ctx.scale(4/3,4/3);
   ctx.clearRect(0,0,1800,1100);
   const tracking=options.letterSpacing??0, lineGap=options.lineSpacing??1.18;
   const content=(options.uppercase?text.toLocaleUpperCase():text).replace(/\r/g,'');
@@ -1070,6 +1070,10 @@ export default function App() {
       await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
       render('start',width,height,ratio);
       render('frame',undefined,undefined,undefined,playhead);
+      // Wait for the GPU to finish the high-resolution frame before readback.
+      const gl=sourceCanvas.getContext('webgl2')||sourceCanvas.getContext('webgl');
+      gl?.finish();
+      await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
       const blob:Blob=await new Promise((resolve,reject)=>sourceCanvas.toBlob(value=>value?resolve(value):reject(new Error('PNG rendering returned an empty image.')),'image/png'));
       if(!blob.size)throw new Error('The PNG image is empty.');
       const url=URL.createObjectURL(blob);
@@ -1123,6 +1127,7 @@ export default function App() {
     outputCanvas.width = width;
     outputCanvas.height = height;
     const outputContext = outputCanvas.getContext('2d');
+    if (outputContext) { outputContext.imageSmoothingEnabled = true; outputContext.imageSmoothingQuality = 'high'; }
     if (!outputContext) { alert('Could not prepare the video frame buffer.'); return; }
     let encoder: VideoEncoder | null = null;
     try {
@@ -1165,6 +1170,7 @@ export default function App() {
             const time=frameIndex/fps;
             await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
             exportRender('frame',undefined,undefined,undefined,time);
+            (sourceCanvas.getContext('webgl2')||sourceCanvas.getContext('webgl'))?.finish();
             outputContext.drawImage(sourceCanvas,0,0,width,height);
             if(videoTrack.requestFrame)videoTrack.requestFrame();
             await new Promise(resolve=>setTimeout(resolve,1000/fps));
@@ -1217,6 +1223,7 @@ export default function App() {
         };
         await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
         exportRender('frame',undefined,undefined,undefined,time);
+        (sourceCanvas.getContext('webgl2')||sourceCanvas.getContext('webgl'))?.finish();
         outputContext.drawImage(sourceCanvas, 0, 0, width, height);
         const frame = new VideoFrame(outputCanvas, {
           timestamp: Math.round(frameIndex * 1_000_000 / fps),
