@@ -103,15 +103,16 @@ const readRecovery=async():Promise<any|null>=>{
 };
 const clearRecovery=async()=>{const db=await openAutosaveDb();await new Promise<void>((resolve,reject)=>{const tx=db.transaction(AUTOSAVE_STORE,'readwrite');tx.objectStore(AUTOSAVE_STORE).delete('latest');tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);});db.close();};
 
-function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoom, onCameraPan, onCameraReset, cameraTransform, aspectRatio, playing, playhead, windStrength, windDirection, atmosphere, environment }: {
+function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoom, onCameraPan, onCameraReset, cameraTransform, aspectRatio, playing, playhead, windStrength, windDirection, atmosphere, environment, cameraFx }: {
   layers: Layer[]; selectedId: string | null; onSelect: (id: string) => void;
-  onMove: (id: string, x: number, y: number) => void; onMoveEnd: () => void; onCameraZoom:(zoom:number)=>void; onCameraPan:(patch:Partial<CameraTransform>)=>void; onCameraReset:()=>void; cameraTransform: CameraTransform; aspectRatio:string; playing: boolean; playhead:number; windStrength: number; windDirection: number; atmosphere: {clouds:boolean;mist:boolean;dust:boolean;intensity:number}; environment: EnvironmentSettings;
+  onMove: (id: string, x: number, y: number) => void; onMoveEnd: () => void; onCameraZoom:(zoom:number)=>void; onCameraPan:(patch:Partial<CameraTransform>)=>void; onCameraReset:()=>void; cameraTransform: CameraTransform; aspectRatio:string; playing: boolean; playhead:number; windStrength: number; windDirection: number; atmosphere: {clouds:boolean;mist:boolean;dust:boolean;intensity:number}; environment: EnvironmentSettings; cameraFx: {dolly:boolean;dollyAmount:number;shake:boolean;shakeIntensity:number;focus:boolean;focusZ:number;focusBlur:number};
 }) {
   const host = useRef<HTMLDivElement>(null);
   const outputFrameRef = useRef<HTMLDivElement>(null);
   const boardW=BOARD_H*(ASPECT_RATIOS[aspectRatio]??(9/16));
   const fitDistance=useRef(24);
   const cameraSettingsRef=useRef(cameraTransform); cameraSettingsRef.current=cameraTransform;
+  const cameraFxRef=useRef(cameraFx); cameraFxRef.current=cameraFx;
   const applyCameraFraming = (camera:THREE.PerspectiveCamera, framing:CameraTransform) => {
     const roll=THREE.MathUtils.degToRad(framing.roll??0);
     const cos=Math.abs(Math.cos(roll)), sin=Math.abs(Math.sin(roll));
@@ -135,6 +136,13 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     camera.lookAt(target);
     camera.rotateZ(roll);
     camera.updateProjectionMatrix();
+  };
+  const applyCameraEffects=(camera:THREE.PerspectiveCamera,time:number,fx:typeof cameraFx)=>{
+    const baseFov=20.4;
+    if(fx.dolly){const factor=THREE.MathUtils.clamp(fx.dollyAmount,.5,2);const target=new THREE.Vector3(cameraSettingsRef.current.x,cameraSettingsRef.current.y,0);const offset=camera.position.clone().sub(target);offset.multiplyScalar(factor);camera.position.copy(target.add(offset));camera.fov=2*Math.atan(Math.tan(THREE.MathUtils.degToRad(baseFov/2))*factor)*180/Math.PI;camera.updateProjectionMatrix();}
+    else {camera.fov=baseFov;camera.updateProjectionMatrix();}
+    if(fx.shake&&fx.shakeIntensity>0){const seed=time*31.7;camera.position.x+=Math.sin(seed*2.13)*fx.shakeIntensity*.08;camera.position.y+=Math.cos(seed*1.71)*fx.shakeIntensity*.08;}
+    layersRef.current.forEach(layer=>{const uniforms=meshes.current.get(layer.id)?.userData.fxUniforms;if(uniforms?.uFxBlur){const base=layer.fx?.blur??0;const pull=fx.focus?Math.min(1,Math.abs(layer.z-fx.focusZ)/8)*fx.focusBlur:0;uniforms.uFxBlur.value=Math.max(base,pull);}});
   };
   const sceneRef = useRef<THREE.Scene | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -285,12 +293,14 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         renderer.setSize(width, height, false);
         camera.aspect = ratio;
         applyCameraFraming(camera, cameraSettingsRef.current);
+        applyCameraEffects(camera,0,cameraFxRef.current);
         renderer.render(scene, camera);
       } else if(mode==='frame'){
         if(typeof time==='number'){
           (window as any).__PARALLAX_EXPORT_TIME__=time;
           const cameraAtTime=(window as any).__PARALLAX_EXPORT_CAMERA__ as CameraTransform|undefined;
           if(cameraAtTime)applyCameraFraming(camera,cameraAtTime);
+          applyCameraEffects(camera,time,cameraFxRef.current);
           layersRef.current.forEach(layer=>{
             const mesh=meshes.current.get(layer.id);if(!mesh)return;
             const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;
@@ -318,6 +328,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         renderer.setSize(w, h);
         camera.aspect = w / h;
         applyCameraFraming(camera, cameraSettingsRef.current);
+        applyCameraEffects(camera,0,cameraFxRef.current);
         renderer.render(scene, camera);
       }
     };
@@ -418,6 +429,8 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         (mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*((layer.loopOpacity??100)/100)*lyricAlpha(layer,playheadRef.current);
         mesh.renderOrder = Math.round((layer.z + 8) * 100);
       });
+      applyCameraFraming(camera,cameraSettingsRef.current);
+      applyCameraEffects(camera,time,cameraFxRef.current);
       renderer.render(scene, camera);
     };
     render();
@@ -720,6 +733,7 @@ export default function App() {
   const [environment,setEnvironment] = useState<EnvironmentSettings>({preset:'divine',intensity:1,horizon:0.35,stars:true,fabric:true,fabricScale:1,fabricOpacity:0.28,fabricGlow:0.55});
   const [keyframes, setKeyframes] = useState<Keyframe[]>([]);
   const [cameraTransform, setCameraTransform] = useState<CameraTransform>({x:0,y:0,zoom:1,z:20,roll:0});
+  const [cameraFx,setCameraFx]=useState({dolly:false,dollyAmount:1.25,shake:false,shakeIntensity:.5,focus:false,focusZ:0,focusBlur:.65});
   const cameraTransformRef = useRef<CameraTransform>(cameraTransform);
   cameraTransformRef.current = cameraTransform;
   const [aspectRatio,setAspectRatio]=useState('9:16');
@@ -1314,7 +1328,7 @@ export default function App() {
       </aside>
       <section className="editor-main">
         <div className="scene-toolbar"><div><span className="eyebrow">SCENE EDITOR</span><strong>Composition</strong></div><div className="toolbar-right"><button type="button" className="wide-secondary text-add-button" onClick={addTextLayer}>＋ Add Text</button><button type="button" className="wide-secondary lyrics-add-button" onClick={()=>setLyricsOpen(true)}><ListMusic size={14}/> Lyrics Adder</button><label className="format-control"><span>FORMAT</span><select className="format-select" value={aspectRatio} onChange={e=>{recordHistory();setAspectRatio(e.target.value);setCameraTransform(v=>({...v,x:0,y:0,z:20,zoom:1,roll:0}));}} aria-label="Composition aspect ratio">{Object.keys(ASPECT_RATIOS).map(r=><option key={r} value={r}>{r} {r==='9:16'?'Portrait':r==='16:9'?'Landscape':r==='1:1'?'Square':r==='4:5'?'Portrait':'Portrait'}</option>)}</select></label><button type="button" className="fit-toolbar-btn" title="Fit composition to canvas" onClick={()=>{const reset={x:0,y:0,zoom:1,z:20,roll:0,yaw:0,pitch:0};cameraTransformRef.current=reset;setCameraTransform(reset);setLiveEditTime(null);}}><Scan size={14}/><span>FIT</span></button><button className="small-icon" title="Full preview" aria-label="Open full preview" onClick={()=>{const el=document.querySelector(".viewport") as HTMLElement|null;if(!el)return;const request=el.requestFullscreen||((el as any).webkitRequestFullscreen);if(request)request.call(el);else alert("Full-screen preview is not supported by this browser.");}}><Maximize2 size={15}/></button></div></div>
-        <Viewport aspectRatio={aspectRatio} layers={animatedLayers} selectedId={selectedId} onSelect={id=>{setSelectedId(id);setTab('properties');}} onMove={(id,x,y)=>updateLayer(id,{x,y})} onMoveEnd={commitCurrentKeyframe} onCameraZoom={zoom=>updateCamera({zoom})} onCameraPan={patch=>updateCamera(patch)} onCameraReset={()=>{const reset={x:0,y:0,zoom:1,z:20,roll:0,yaw:0,pitch:0};cameraTransformRef.current=reset;setCameraTransform(reset);setLiveEditTime(null);}} cameraTransform={animatedCamera} playing={playing} playhead={playhead} windStrength={windStrength} windDirection={windDirection} atmosphere={atmosphere} environment={environment}/>
+        <Viewport aspectRatio={aspectRatio} layers={animatedLayers} selectedId={selectedId} onSelect={id=>{setSelectedId(id);setTab('properties');}} onMove={(id,x,y)=>updateLayer(id,{x,y})} onMoveEnd={commitCurrentKeyframe} onCameraZoom={zoom=>updateCamera({zoom})} onCameraPan={patch=>updateCamera(patch)} onCameraReset={()=>{const reset={x:0,y:0,zoom:1,z:20,roll:0,yaw:0,pitch:0};cameraTransformRef.current=reset;setCameraTransform(reset);setLiveEditTime(null);}} cameraTransform={animatedCamera} playing={playing} playhead={playhead} windStrength={windStrength} windDirection={windDirection} atmosphere={atmosphere} environment={environment} cameraFx={cameraFx}/>
         <div className="six-layer-dock" aria-label="Six individual scene layer upload slots">
           <div className="six-layer-heading"><b>SCENE DEPTH</b><span>Upload one asset into each layer</span></div>
           <div className="six-layer-buttons">
@@ -1506,6 +1520,15 @@ export default function App() {
              <label>Camera orbit · vertical <b>{(animatedCamera.pitch??0).toFixed(0)}°</b><input type="range" min="-35" max="35" step=".5" value={animatedCamera.pitch??0} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({pitch:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
              <label>Camera roll <b>{(animatedCamera.roll??0).toFixed(0)}°</b><input type="range" min="-180" max="180" step="1" value={animatedCamera.roll??0} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({roll:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
              <button type="button" className="wide-secondary" onClick={()=>{recordHistory();setCameraTransform({x:0,y:0,zoom:1,z:20,roll:0,yaw:0,pitch:0});setLiveEditTime(null);commitCurrentKeyframe();}}>Reset camera framing</button></div>
+          <div className="camera-control-card"><div><Camera size={14}/> Camera FX</div>
+            <label className="environment-check"><input type="checkbox" checked={cameraFx.dolly} onChange={e=>setCameraFx(v=>({...v,dolly:e.target.checked}))}/> Dolly zoom</label>
+            <label>Dolly depth <b>{cameraFx.dollyAmount.toFixed(2)}×</b><input type="range" min=".5" max="2" step=".01" value={cameraFx.dollyAmount} onChange={e=>setCameraFx(v=>({...v,dollyAmount:+e.target.value}))}/></label>
+            <label className="environment-check"><input type="checkbox" checked={cameraFx.shake} onChange={e=>setCameraFx(v=>({...v,shake:e.target.checked}))}/> Camera shake</label>
+            <label>Shake intensity <b>{Math.round(cameraFx.shakeIntensity*100)}%</b><input type="range" min="0" max="1" step=".01" value={cameraFx.shakeIntensity} onChange={e=>setCameraFx(v=>({...v,shakeIntensity:+e.target.value}))}/></label>
+            <label className="environment-check"><input type="checkbox" checked={cameraFx.focus} onChange={e=>setCameraFx(v=>({...v,focus:e.target.checked}))}/> Focus pull</label>
+            <label>Focus depth <b>{cameraFx.focusZ.toFixed(1)}</b><input type="range" min="-8" max="8" step=".1" value={cameraFx.focusZ} onChange={e=>setCameraFx(v=>({...v,focusZ:+e.target.value}))}/></label>
+            <label>Defocus blur <b>{Math.round(cameraFx.focusBlur*100)}%</b><input type="range" min="0" max="1" step=".01" value={cameraFx.focusBlur} onChange={e=>setCameraFx(v=>({...v,focusBlur:+e.target.value}))}/></label>
+          </div>
           <button className="wide-secondary mask-open-btn" onClick={()=>setMaskLayerId(selected.id)}><Scan size={14}/> Open manual mask editor</button><button className="wide-secondary" onClick={()=>duplicateLayer(selected)}><Copy size={14}/> Duplicate layer</button>
         </> : <div className="layer-empty"><SlidersHorizontal size={22}/><b>No layer selected</b><span>Select a layer to edit its transforms.</span></div>}</div>}
         <div className="inspector-footer"><span className="live-dot"/> Drag layers in the canvas to reposition</div>
