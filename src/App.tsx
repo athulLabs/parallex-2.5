@@ -114,6 +114,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
   const cameraSettingsRef=useRef(cameraTransform); cameraSettingsRef.current=cameraTransform;
   const cameraFxRef=useRef(cameraFx); cameraFxRef.current=cameraFx;
   const applyCameraFraming = (camera:THREE.PerspectiveCamera, framing:CameraTransform) => {
+    camera.fov=20.4;camera.updateProjectionMatrix();
     const roll=THREE.MathUtils.degToRad(framing.roll??0);
     const cos=Math.abs(Math.cos(roll)), sin=Math.abs(Math.sin(roll));
     // Fit the rotated composition bounds, not the unrotated board.
@@ -137,9 +138,9 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     camera.rotateZ(roll);
     camera.updateProjectionMatrix();
   };
-  const applyCameraEffects=(camera:THREE.PerspectiveCamera,time:number,fx:typeof cameraFx)=>{
+  const applyCameraEffects=(camera:THREE.PerspectiveCamera,time:number,fx:typeof cameraFx,framing:CameraTransform=cameraSettingsRef.current)=>{
     const baseFov=20.4;
-    if(fx.dolly){const factor=THREE.MathUtils.clamp(fx.dollyAmount,.5,2);const target=new THREE.Vector3(cameraSettingsRef.current.x,cameraSettingsRef.current.y,0);const offset=camera.position.clone().sub(target);offset.multiplyScalar(factor);camera.position.copy(target.add(offset));camera.fov=2*Math.atan(Math.tan(THREE.MathUtils.degToRad(baseFov/2))*factor)*180/Math.PI;camera.updateProjectionMatrix();}
+    if(fx.dolly){const factor=THREE.MathUtils.clamp(fx.dollyAmount,.5,2);const target=new THREE.Vector3(framing.x,framing.y,0);const offset=camera.position.clone().sub(target);offset.multiplyScalar(factor);camera.position.copy(target.add(offset));camera.fov=2*Math.atan(Math.tan(THREE.MathUtils.degToRad(baseFov/2))*factor)*180/Math.PI;camera.updateProjectionMatrix();}
     else {camera.fov=baseFov;camera.updateProjectionMatrix();}
     if(fx.shake&&fx.shakeIntensity>0){const seed=time*31.7;camera.position.x+=Math.sin(seed*2.13)*fx.shakeIntensity*.08;camera.position.y+=Math.cos(seed*1.71)*fx.shakeIntensity*.08;}
     layersRef.current.forEach(layer=>{const uniforms=meshes.current.get(layer.id)?.userData.fxUniforms;if(uniforms?.uFxBlur){const base=layer.fx?.blur??0;const pull=fx.focus?Math.min(1,Math.abs(layer.z-fx.focusZ)/8)*fx.focusBlur:0;uniforms.uFxBlur.value=Math.max(base,pull);}});
@@ -300,7 +301,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
           (window as any).__PARALLAX_EXPORT_TIME__=time;
           const cameraAtTime=(window as any).__PARALLAX_EXPORT_CAMERA__ as CameraTransform|undefined;
           if(cameraAtTime)applyCameraFraming(camera,cameraAtTime);
-          applyCameraEffects(camera,time,cameraFxRef.current);
+          applyCameraEffects(camera,time,cameraFxRef.current,cameraAtTime||cameraSettingsRef.current);
           layersRef.current.forEach(layer=>{
             const mesh=meshes.current.get(layer.id);if(!mesh)return;
             const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;
