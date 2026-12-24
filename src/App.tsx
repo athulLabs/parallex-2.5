@@ -106,9 +106,9 @@ const readRecovery=async():Promise<any|null>=>{
 };
 const clearRecovery=async()=>{const db=await openAutosaveDb();await new Promise<void>((resolve,reject)=>{const tx=db.transaction(AUTOSAVE_STORE,'readwrite');tx.objectStore(AUTOSAVE_STORE).delete('latest');tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);});db.close();};
 
-function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoom, onCameraPan, onCameraReset, cameraTransform, aspectRatio, playing, playhead, windStrength, windDirection, atmosphere, environment, cameraFx, depthOfField, dofAperture }: {
+function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoom, onCameraPan, onCameraReset, cameraTransform, aspectRatio, playing, playhead, windStrength, windDirection, atmosphere, environment, cameraFx, depthOfField, dofAperture, dofAutoFocus, dofFocusDistance }: {
   layers: Layer[]; selectedId: string | null; onSelect: (id: string) => void;
-  onMove: (id: string, x: number, y: number) => void; onMoveEnd: () => void; onCameraZoom:(zoom:number)=>void; onCameraPan:(patch:Partial<CameraTransform>)=>void; onCameraReset:()=>void; cameraTransform: CameraTransform; aspectRatio:string; playing: boolean; playhead:number; windStrength: number; windDirection: number; atmosphere: {clouds:boolean;mist:boolean;dust:boolean;intensity:number}; environment: EnvironmentSettings; cameraFx: {dolly:boolean;dollyAmount:number;shake:boolean;shakeIntensity:number;focus:boolean;focusZ:number;focusBlur:number}; depthOfField:boolean; dofAperture:number;
+  onMove: (id: string, x: number, y: number) => void; onMoveEnd: () => void; onCameraZoom:(zoom:number)=>void; onCameraPan:(patch:Partial<CameraTransform>)=>void; onCameraReset:()=>void; cameraTransform: CameraTransform; aspectRatio:string; playing: boolean; playhead:number; windStrength: number; windDirection: number; atmosphere: {clouds:boolean;mist:boolean;dust:boolean;intensity:number}; environment: EnvironmentSettings; cameraFx: {dolly:boolean;dollyAmount:number;shake:boolean;shakeIntensity:number;focus:boolean;focusZ:number;focusBlur:number}; depthOfField:boolean; dofAperture:number; dofAutoFocus:boolean; dofFocusDistance:number;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const outputFrameRef = useRef<HTMLDivElement>(null);
@@ -153,6 +153,8 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const depthOfFieldRef=useRef(depthOfField); depthOfFieldRef.current=depthOfField;
   const dofApertureRef=useRef(dofAperture); dofApertureRef.current=dofAperture;
+  const dofAutoFocusRef=useRef(dofAutoFocus); dofAutoFocusRef.current=dofAutoFocus;
+  const dofFocusDistanceRef=useRef(dofFocusDistance); dofFocusDistanceRef.current=dofFocusDistance;
   const meshes = useRef(new Map<string, THREE.Mesh>());
   const drag = useRef<{kind:'layer';id:string;startX:number;startY:number;originX:number;originY:number;planeZ:number;moved:boolean}|{kind:'pan';startClientX:number;startClientY:number;originX:number;originY:number;moved:boolean}|null>(null);
   const activePointers = useRef(new Map<number,{x:number;y:number}>());
@@ -442,7 +444,19 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       });
       applyCameraFraming(camera,cameraSettingsRef.current);
       applyCameraEffects(camera,time,cameraFxRef.current);
-      if(depthOfFieldRef.current){(bokehPass.uniforms as any).focus.value=Math.abs(camera.position.z-0);(bokehPass.uniforms as any).aperture.value=dofApertureRef.current;composer.render();}else renderer.render(scene,camera);
+      if(depthOfFieldRef.current){
+        const focusLayer=layersRef.current.find(layer=>layer.id===selectedId&&layer.visible)
+          ??layersRef.current.find(layer=>layer.slot===4&&layer.visible)
+          ??layersRef.current.find(layer=>layer.slot===3&&layer.visible);
+        const focusMesh=focusLayer?meshes.current.get(focusLayer.id):undefined;
+        const focusPoint=focusMesh?.position.clone()??new THREE.Vector3(0,0,0);
+        const viewDirection=camera.getWorldDirection(new THREE.Vector3());
+        const autoDistance=camera.position.clone().sub(focusPoint).dot(viewDirection);
+        const focusDistance=dofAutoFocusRef.current?autoDistance:dofFocusDistanceRef.current;
+        (bokehPass.uniforms as any).focus.value=THREE.MathUtils.clamp(focusDistance,.1,100);
+        (bokehPass.uniforms as any).aperture.value=dofApertureRef.current;
+        composer.render();
+      }else renderer.render(scene,camera);
     };
     render();
     return () => {
@@ -746,7 +760,9 @@ export default function App() {
   const [cameraTransform, setCameraTransform] = useState<CameraTransform>({x:0,y:0,zoom:1,z:20,roll:0});
   const [cameraFx,setCameraFx]=useState({dolly:false,dollyAmount:1.25,shake:false,shakeIntensity:.5,focus:false,focusZ:0,focusBlur:.65});
   const [depthOfField,setDepthOfField]=useState(false);
-  const [dofAperture,setDofAperture]=useState(.008);
+  const [dofAperture,setDofAperture]=useState(.0015);
+  const [dofAutoFocus,setDofAutoFocus]=useState(true);
+  const [dofFocusDistance,setDofFocusDistance]=useState(20);
   const cameraTransformRef = useRef<CameraTransform>(cameraTransform);
   cameraTransformRef.current = cameraTransform;
   const [aspectRatio,setAspectRatio]=useState('9:16');
@@ -1341,7 +1357,7 @@ export default function App() {
       </aside>
       <section className="editor-main">
         <div className="scene-toolbar"><div><span className="eyebrow">SCENE EDITOR</span><strong>Composition</strong></div><div className="toolbar-right"><button type="button" className="wide-secondary text-add-button" onClick={addTextLayer}>＋ Add Text</button><button type="button" className="wide-secondary lyrics-add-button" onClick={()=>setLyricsOpen(true)}><ListMusic size={14}/> Lyrics Adder</button><label className="format-control"><span>FORMAT</span><select className="format-select" value={aspectRatio} onChange={e=>{recordHistory();setAspectRatio(e.target.value);setCameraTransform(v=>({...v,x:0,y:0,z:20,zoom:1,roll:0}));}} aria-label="Composition aspect ratio">{Object.keys(ASPECT_RATIOS).map(r=><option key={r} value={r}>{r} {r==='9:16'?'Portrait':r==='16:9'?'Landscape':r==='1:1'?'Square':r==='4:5'?'Portrait':'Portrait'}</option>)}</select></label><button type="button" className="fit-toolbar-btn" title="Fit composition to canvas" onClick={()=>{const reset={x:0,y:0,zoom:1,z:20,roll:0,yaw:0,pitch:0};cameraTransformRef.current=reset;setCameraTransform(reset);setLiveEditTime(null);}}><Scan size={14}/><span>FIT</span></button><button className="small-icon" title="Full preview" aria-label="Open full preview" onClick={()=>{const el=document.querySelector(".viewport") as HTMLElement|null;if(!el)return;const request=el.requestFullscreen||((el as any).webkitRequestFullscreen);if(request)request.call(el);else alert("Full-screen preview is not supported by this browser.");}}><Maximize2 size={15}/></button></div></div>
-        <Viewport aspectRatio={aspectRatio} layers={animatedLayers} selectedId={selectedId} onSelect={id=>{setSelectedId(id);setTab('properties');}} onMove={(id,x,y)=>updateLayer(id,{x,y})} onMoveEnd={commitCurrentKeyframe} onCameraZoom={zoom=>updateCamera({zoom})} onCameraPan={patch=>updateCamera(patch)} onCameraReset={()=>{const reset={x:0,y:0,zoom:1,z:20,roll:0,yaw:0,pitch:0};cameraTransformRef.current=reset;setCameraTransform(reset);setLiveEditTime(null);}} cameraTransform={animatedCamera} playing={playing} playhead={playhead} windStrength={windStrength} windDirection={windDirection} atmosphere={atmosphere} environment={environment} cameraFx={cameraFx} depthOfField={depthOfField} dofAperture={dofAperture}/>
+        <Viewport aspectRatio={aspectRatio} layers={animatedLayers} selectedId={selectedId} onSelect={id=>{setSelectedId(id);setTab('properties');}} onMove={(id,x,y)=>updateLayer(id,{x,y})} onMoveEnd={commitCurrentKeyframe} onCameraZoom={zoom=>updateCamera({zoom})} onCameraPan={patch=>updateCamera(patch)} onCameraReset={()=>{const reset={x:0,y:0,zoom:1,z:20,roll:0,yaw:0,pitch:0};cameraTransformRef.current=reset;setCameraTransform(reset);setLiveEditTime(null);}} cameraTransform={animatedCamera} playing={playing} playhead={playhead} windStrength={windStrength} windDirection={windDirection} atmosphere={atmosphere} environment={environment} cameraFx={cameraFx} depthOfField={depthOfField} dofAperture={dofAperture} dofAutoFocus={dofAutoFocus} dofFocusDistance={dofFocusDistance}/>
         <div className="six-layer-dock" aria-label="Six individual scene layer upload slots">
           <div className="six-layer-heading"><b>SCENE DEPTH</b><span>Upload one asset into each layer</span></div>
           <div className="six-layer-buttons">
@@ -1392,7 +1408,7 @@ export default function App() {
         </div> : tab==='fx' ? <div className="properties-panel fx-panel">
           <div className="panel-heading"><div><span className="eyebrow">SELECTED LAYER ONLY</span><strong>FX Studio</strong></div><span className="fx-active-badge">{selected?selected.name:'NO LAYER'}</span></div>
           <div className="fx-subtabs"><button className={fxSubTab==='effects'?'active':''} onClick={()=>setFxSubTab('effects')}>Effects</button><button className={fxSubTab==='filters'?'active':''} onClick={()=>setFxSubTab('filters')}>Filters</button><button className={fxSubTab==='motion'?'active':''} onClick={()=>setFxSubTab('motion')}>Motion</button></div>
-           <div className="camera-control-card"><label className="environment-check"><input type="checkbox" checked={depthOfField} onChange={e=>setDepthOfField(e.target.checked)}/> <b>Depth of Field</b></label><label className="fx-slider"><span>Aperture</span><b>{dofAperture.toFixed(3)}</b><input type="range" min="0.001" max="0.025" step="0.001" value={dofAperture} onChange={e=>setDofAperture(+e.target.value)} disabled={!depthOfField}/></label><small className="fx-note">Live preview only · focus follows camera distance</small></div>
+           <div className="camera-control-card"><label className="environment-check"><input type="checkbox" checked={depthOfField} onChange={e=>setDepthOfField(e.target.checked)}/> <b>Depth of Field</b></label><label className="environment-check"><input type="checkbox" checked={dofAutoFocus} onChange={e=>setDofAutoFocus(e.target.checked)} disabled={!depthOfField}/> Auto-focus main subject</label><label className="fx-slider"><span>Focus distance</span><b>{dofAutoFocus?'AUTO':dofFocusDistance.toFixed(1)}</b><input type="range" min="1" max="60" step="0.1" value={dofFocusDistance} onChange={e=>setDofFocusDistance(+e.target.value)} disabled={!depthOfField||dofAutoFocus}/></label><label className="fx-slider"><span>Aperture · blur strength</span><b>{dofAperture.toFixed(4)}</b><input type="range" min="0.0001" max="0.0100" step="0.0001" value={dofAperture} onChange={e=>setDofAperture(+e.target.value)} disabled={!depthOfField}/></label><small className="fx-note">Auto-focus follows the selected layer, then Main or Mid. Live preview only.</small></div>
           {!selected ? <div className="layer-empty"><Sparkles size={22}/><b>Select a layer first</b><span>FX controls apply only to the selected layer.</span><button onClick={()=>setTab('layers')}>Choose layer</button></div> : <>
             <div className="fx-target-row"><span className="track-kind image"><Sparkles size={13}/></span><div><b>{selected.name}</b><small>Independent layer settings</small></div><button type="button" onClick={()=>updateSelected({fx:{...DEFAULT_LAYER_FX}})}>Reset FX</button></div>
             {fxSubTab==='effects' ? <div className="fx-control-list">
