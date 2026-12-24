@@ -442,7 +442,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       });
       applyCameraFraming(camera,cameraSettingsRef.current);
       applyCameraEffects(camera,time,cameraFxRef.current);
-      if(depthOfFieldRef.current){bokehPass.uniforms.focus.value=Math.abs(camera.position.z-0);bokehPass.uniforms.aperture.value=dofApertureRef.current;composer.render();}else renderer.render(scene,camera);
+      if(depthOfFieldRef.current){(bokehPass.uniforms as any).focus.value=Math.abs(camera.position.z-0);(bokehPass.uniforms as any).aperture.value=dofApertureRef.current;composer.render();}else renderer.render(scene,camera);
     };
     render();
     return () => {
