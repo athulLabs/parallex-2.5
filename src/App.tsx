@@ -164,7 +164,13 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     camera.up.set(0,1,0);
     camera.lookAt(target);
     camera.rotateZ(roll);
-    if(framing.dollyZoom!==undefined){const z=THREE.MathUtils.clamp(framing.dollyZoom,5,30);camera.position.z=z;camera.fov=2*Math.atan((9/Math.max(.01,camera.aspect))/(2*Math.abs(z)))*180/Math.PI;}
+    if(framing.dollyZoom!==undefined){
+      const z=THREE.MathUtils.clamp(framing.dollyZoom,5,30);
+      const subjectZ=0;
+      const dist=Math.max(0.001,Math.abs(z-subjectZ));
+      camera.position.z=z;
+      camera.fov=2*Math.atan((9/Math.max(.01,camera.aspect))/(2*dist))*180/Math.PI;
+    }
     camera.updateProjectionMatrix();
   };
   const applyCameraEffects=(camera:THREE.PerspectiveCamera,time:number,fx:typeof cameraFx,framing:CameraTransform=cameraSettingsRef.current)=>{
@@ -1165,21 +1171,21 @@ export default function App() {
     setLiveEditTime(playhead);
     setCameraTransform(next);
   };
+  const updateDollyZoom = (z:number) => {
+    updateCamera({dollyZoom:THREE.MathUtils.clamp(z,5,30)});
+  };
   // Editing a property must never create a keyframe implicitly.
   // Only update a keyframe when the playhead is already on an existing marker.
   const commitCurrentKeyframe = () => {
     const existing=keyframes.find(frame=>Math.abs(frame.time-playhead)<=0.015);
-    if(existing && selectedId){
-      // Commit only the edited layer's transform. A keyframe is a shared
-      // timeline container, but editing one layer must never rewrite the
-      // animation tracks of every other layer.
-      const edited=layers.find(layer=>layer.id===selectedId);
-      if(edited){
-        const transform:Transform={x:edited.x,y:edited.y,z:edited.z,scale:edited.scale,rotation:edited.rotation,opacity:edited.opacity};
-        setKeyframes(prev=>prev.map(frame=>frame.id===existing.id
-          ? {...frame,layers:{...frame.layers,[selectedId]:transform}}
-          : frame));
-      }
+    if(existing){
+      // Camera controls share the scene keyframe. Preserve every layer track
+      // while committing the current camera values, including Dolly Zoom.
+      const edited=selectedId?layers.find(layer=>layer.id===selectedId):null;
+      const transform:Transform|undefined=edited?{x:edited.x,y:edited.y,z:edited.z,scale:edited.scale,rotation:edited.rotation,opacity:edited.opacity}:undefined;
+      setKeyframes(prev=>prev.map(frame=>frame.id===existing.id
+        ? {...frame,camera:{...cameraTransformRef.current},layers:transform&&selectedId?{...frame.layers,[selectedId]:transform}:frame.layers}
+        : frame));
     }
     // Keep a manual edit active at this playhead when it is not on a keyframe.
     setLiveEditTime(existing ? null : playhead);
@@ -1671,13 +1677,13 @@ export default function App() {
             <label>Vertical <b>{animatedCamera.y.toFixed(2)}</b><input type="range" min="-6" max="6" step=".02" value={animatedCamera.y} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({y:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
             <label>Camera zoom <b>{animatedCamera.zoom.toFixed(2)}×</b><input type="range" min=".25" max="5" step=".01" value={animatedCamera.zoom} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({zoom:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
              <label>Camera distance <b>{(animatedCamera.z??20).toFixed(1)}</b><input type="range" min="4" max="60" step=".1" value={animatedCamera.z??20} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({z:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
-             <label>Dolly Zoom <b>{(animatedCamera.dollyZoom??20).toFixed(1)}</b><input type="range" min="5" max="30" step=".1" value={animatedCamera.dollyZoom??20} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({dollyZoom:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
+             <label>Dolly Zoom <b>{(animatedCamera.dollyZoom??20).toFixed(1)}</b><input type="range" min="5" max="30" step=".1" value={animatedCamera.dollyZoom??20} onPointerDown={beginCameraEdit} onChange={e=>updateDollyZoom(+e.target.value)} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
              <label>Camera pan X <b>{animatedCamera.x.toFixed(2)}</b><input type="range" min="-12" max="12" step=".02" value={animatedCamera.x} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({x:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
              <label>Camera pan Y <b>{animatedCamera.y.toFixed(2)}</b><input type="range" min="-12" max="12" step=".02" value={animatedCamera.y} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({y:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
              <label>Camera orbit · horizontal <b>{(animatedCamera.yaw??0).toFixed(0)}°</b><input type="range" min="-45" max="45" step=".5" value={animatedCamera.yaw??0} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({yaw:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
              <label>Camera orbit · vertical <b>{(animatedCamera.pitch??0).toFixed(0)}°</b><input type="range" min="-35" max="35" step=".5" value={animatedCamera.pitch??0} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({pitch:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
              <label>Camera roll <b>{(animatedCamera.roll??0).toFixed(0)}°</b><input type="range" min="-180" max="180" step="1" value={animatedCamera.roll??0} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({roll:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
-             <button type="button" className="wide-secondary" onClick={()=>{recordHistory();setCameraTransform({x:0,y:0,zoom:1,z:20,roll:0,yaw:0,pitch:0,dollyZoom:20});setLiveEditTime(null);commitCurrentKeyframe();}}>Reset camera framing</button></div>
+             <button type="button" className="wide-secondary" onClick={()=>{recordHistory();cameraTransformRef.current={x:0,y:0,zoom:1,z:20,roll:0,yaw:0,pitch:0,dollyZoom:20};setCameraTransform(cameraTransformRef.current);setLiveEditTime(null);commitCurrentKeyframe();}}>Reset camera framing</button></div>
           <div className="camera-control-card"><div><Camera size={14}/> Camera FX</div>
             <label className="environment-check"><input type="checkbox" checked={cameraFx.dolly} onChange={e=>setCameraFx(v=>({...v,dolly:e.target.checked}))}/> Dolly zoom</label>
             <label>Dolly depth <b>{cameraFx.dollyAmount.toFixed(2)}×</b><input type="range" min=".5" max="2" step=".01" value={cameraFx.dollyAmount} onChange={e=>setCameraFx(v=>({...v,dollyAmount:+e.target.value}))}/></label>
