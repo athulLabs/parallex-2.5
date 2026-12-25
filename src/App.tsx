@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
-import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
+// FFmpeg is loaded from the import map at runtime; no package install or bundling required.
 import MaskEditor from './MaskEditor';
 import MotionStudio from './MotionStudio';
 import Library from './Library';
@@ -27,6 +27,33 @@ type Layer = {
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
 const lyricAlpha=(layer:Layer,time:number)=>{if(layer.lyricStart===undefined)return 1;const local=time-layer.lyricStart,d=Math.max(.1,layer.lyricDuration??3),edge=Math.min(.55,d*.3);let alpha=1;if(layer.lyricIn==='Fade')alpha=Math.min(alpha,Math.max(0,local/edge));if(layer.lyricOut==='Fade')alpha=Math.min(alpha,Math.max(0,(d-local)/edge));return Math.max(0,Math.min(1,alpha));};
+
+let ffmpegRuntimePromise: Promise<{ffmpeg:any;fetchFile:(input:Blob)=>Promise<Uint8Array>}> | null = null;
+const loadFFmpegRuntime = () => {
+  if (!ffmpegRuntimePromise) {
+    ffmpegRuntimePromise = (async () => {
+      const ffmpegModuleId = '@ffmpeg/ffmpeg';
+      const utilModuleId = '@ffmpeg/util';
+      const [{ FFmpeg }, { fetchFile, toBlobURL }] = await Promise.all([
+        import(/* @vite-ignore */ ffmpegModuleId),
+        import(/* @vite-ignore */ utilModuleId)
+      ]);
+      const ffmpeg = new FFmpeg();
+      const coreBase = 'https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd';
+      const workerURL = await toBlobURL('https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/esm/worker.js', 'text/javascript');
+      await ffmpeg.load({
+        coreURL: await toBlobURL(coreBase + '/ffmpeg-core.js', 'text/javascript'),
+        wasmURL: await toBlobURL(coreBase + '/ffmpeg-core.wasm', 'application/wasm'),
+        workerURL
+      });
+      return { ffmpeg, fetchFile };
+    })().catch(error => {
+      ffmpegRuntimePromise = null;
+      throw error;
+    });
+  }
+  return ffmpegRuntimePromise;
+};
 
 const renderTextArtwork = (
   text:string,font:string,size:number,color:string,bold:boolean,italic:boolean,
@@ -402,20 +429,23 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
           const cameraAtTime=(window as any).__PARALLAX_EXPORT_CAMERA__ as CameraTransform|undefined;
           if(cameraAtTime)applyCameraFraming(camera,cameraAtTime);
           applyCameraEffects(camera,time,cameraFxRef.current,cameraAtTime||cameraSettingsRef.current);
+          const frameLayerTransforms=(window as any).__PARALLAX_EXPORT_LAYERS__ as Record<string,Transform>|undefined;
           layersRef.current.forEach(layer=>{
             const mesh=meshes.current.get(layer.id);if(!mesh)return;
+            const animated=frameLayerTransforms?.[layer.id];
+            const state=animated?{...layer,...animated}:layer;
             const uniforms=mesh.userData.motionUniforms;if(uniforms)uniforms.uMotionTime.value=time;
-            const speed=Math.max(.05,layer.motionSpeed??1);
-            const phase=(parseInt(layer.id.slice(0,5),36)||0)*.0007;
+            const speed=Math.max(.05,state.motionSpeed??1);
+            const phase=(parseInt(state.id.slice(0,5),36)||0)*.0007;
             const wave=time*speed+phase;
             const wind=windRef.current;
             const windPhase=wave*.28+phase;
-            const motionX=Math.sin(wave)*(layer.motionX??0)+Math.sin(windPhase)*wind.strength*.18*Math.cos(wind.direction);
-            const motionY=Math.sin(wave*.72+.8)*(layer.motionY??0)+Math.sin(windPhase*.8)*wind.strength*.10*Math.sin(wind.direction);
-            const motionRotation=Math.sin(wave*.55)*(layer.motionRotation??0);
-            mesh.position.set(layer.x+motionX,layer.y+motionY,layer.z);
-            mesh.scale.set(layer.scale*(layer.scaleX??1),layer.scale*(layer.scaleY??1),layer.scale*(layer.scaleZ??1));
-            const loopAngle=(time*(layer.loopSpeed??1)*360)%360;const loopRad=THREE.MathUtils.degToRad(loopAngle);mesh.rotation.set(layer.loopAxis==='vertical'?loopRad:0,layer.loopAxis==='horizontal'?loopRad:0,THREE.MathUtils.degToRad(layer.rotation+motionRotation)+(layer.loopAxis==='spin'?loopRad:0));mesh.visible=layer.visible&&(layer.lyricStart===undefined||(time>=layer.lyricStart&&time<layer.lyricStart+(layer.lyricDuration??3)));(mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*((layer.loopOpacity??100)/100)*lyricAlpha(layer,time);
+            const motionX=Math.sin(wave)*(state.motionX??0)+Math.sin(windPhase)*wind.strength*.18*Math.cos(wind.direction);
+            const motionY=Math.sin(wave*.72+.8)*(state.motionY??0)+Math.sin(windPhase*.8)*wind.strength*.10*Math.sin(wind.direction);
+            const motionRotation=Math.sin(wave*.55)*(state.motionRotation??0);
+            mesh.position.set(state.x+motionX,state.y+motionY,state.z);
+            mesh.scale.set(state.scale*(state.scaleX??1),state.scale*(state.scaleY??1),state.scale*(state.scaleZ??1));
+            const loopAngle=(time*(state.loopSpeed??1)*360)%360;const loopRad=THREE.MathUtils.degToRad(loopAngle);mesh.rotation.set(state.loopAxis==='vertical'?loopRad:0,state.loopAxis==='horizontal'?loopRad:0,THREE.MathUtils.degToRad(state.rotation+motionRotation)+(state.loopAxis==='spin'?loopRad:0));mesh.visible=state.visible&&(state.lyricStart===undefined||(time>=state.lyricStart&&time<state.lyricStart+(state.lyricDuration??3)));(mesh.material as THREE.MeshBasicMaterial).opacity=(state.opacity/100)*((state.loopOpacity??100)/100)*lyricAlpha(state,time);
           });
         }
         workRenderer.render(scene,camera);
@@ -888,6 +918,8 @@ export default function App() {
   const [aspectRatio,setAspectRatio]=useState('9:16');
   const [exportResolution,setExportResolution]=useState<'1080p'|'2K'|'4K'>('1080p');
   const [renderingImage,setRenderingImage]=useState(false);
+  const [exporting,setExporting]=useState(false);
+  const [exportProgress,setExportProgress]=useState('');
   const [selectedKeyframeId,setSelectedKeyframeId]=useState<string|null>(null);
   const [liveEditTime, setLiveEditTime] = useState<number | null>(null);
   const [hydrated,setHydrated]=useState(false);
@@ -1256,173 +1288,147 @@ export default function App() {
   };
   const exportVideo = async () => {
     const sourceCanvas = (window as any).__PARALLAX_WORK_CANVAS__ as HTMLCanvasElement | null;
-    if (!sourceCanvas) { alert('The preview is not ready yet.'); return; }
+    if (!sourceCanvas || !workRendererRef.current) { alert('The WebGL export renderer is not ready yet.'); return; }
     if (keyframes.length < 2) { alert('Add at least two keyframes at different times before exporting a video.'); return; }
-    if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
-      alert('MP4 export needs a recent version of Chrome or Samsung Internet with WebCodecs support. Open PARALLAX in an updated Chrome browser.');
-      return;
-    }
     const fps = 30;
     const totalFrames = Math.max(1, Math.ceil(duration * fps));
-    // Export dimensions must follow the selected composition ratio, never the editor viewport.
     const exportRatio = ASPECT_RATIOS[aspectRatio] ?? (9/16);
-    // Use standard resolution dimensions per aspect ratio. For 4:5 and 3:4,
-    // 1080p means a 1080px short edge (not an oversized 1536x1920 frame).
-    const resolutionScale = exportResolution === '4K' ? 2 : exportResolution === '2K' ? 4/3 : 1; // 2K portrait: 1440x2560; landscape: 2560x1440.
+    const resolutionScale = exportResolution === '4K' ? 2 : exportResolution === '2K' ? 4/3 : 1;
     const portraitShortEdge = 1080 * resolutionScale;
     const landscapeLongEdge = 1920 * resolutionScale;
-    // Align H.264 dimensions to 16-pixel macroblocks for Android encoder compatibility.
     const align16 = (value:number) => Math.max(16, Math.floor(value / 16) * 16);
     let width:number, height:number;
-    if (Math.abs(exportRatio - 1) < 0.001) {
-      width = height = align16(1080 * resolutionScale);
-    } else if (exportRatio > 1) {
-      width = align16(landscapeLongEdge);
-      height = align16(landscapeLongEdge / exportRatio);
-    } else if (Math.abs(exportRatio - 9/16) < 0.001) {
-      width = align16(portraitShortEdge);
-      height = align16(portraitShortEdge / exportRatio);
-    } else {
-      width = align16(portraitShortEdge);
-      height = align16(portraitShortEdge / exportRatio);
-    }
-    const outputCanvas = document.createElement('canvas');
-    outputCanvas.width = width;
-    outputCanvas.height = height;
-    const outputContext = outputCanvas.getContext('2d');
-    if (outputContext) { outputContext.imageSmoothingEnabled = true; outputContext.imageSmoothingQuality = 'high'; }
-    if (!outputContext) { alert('Could not prepare the video frame buffer.'); return; }
-    let encoder: VideoEncoder | null = null;
+    if (Math.abs(exportRatio - 1) < 0.001) width = height = align16(1080 * resolutionScale);
+    else if (exportRatio > 1) { width = align16(landscapeLongEdge); height = align16(landscapeLongEdge / exportRatio); }
+    else { width = align16(portraitShortEdge); height = align16(portraitShortEdge / exportRatio); }
+
+    let ffmpeg:any=null;
+    let progressListener:((event:{progress:number})=>void)|null=null;
+    const writtenFiles:string[]=[];
+    setExporting(true);
+    setExportProgress('Preparing WebGL frame renderer…');
+    setPlaying(false);
     try {
-      setPlaying(false);
-      setPlayhead(0);
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      // Keep the requested resolution exact: never silently downgrade a 2K/4K export.
-      const codecs = ['avc1.42001f','avc1.4d001f','avc1.640028','avc1.42001e'];
-      let support: VideoEncoderSupport | null = null;
-      let selectedCodec = '';
-      const bitrate = exportResolution === '4K' ? 50_000_000 : exportResolution === '2K' ? 30_000_000 : 18_000_000;
-      for (const codec of codecs) {
-        try {
-          const result = await VideoEncoder.isConfigSupported({codec,width,height,bitrate,framerate:fps,latencyMode:'quality'});
-          if (result.supported && result.config) { support=result; selectedCodec=codec; break; }
-        } catch { /* try the next H.264 profile */ }
-      }
-      if (!support?.config) {
-        // Android devices may lack a 2K H.264 hardware profile. Keep the requested dimensions and try VP9/VP8 WebM.
-        const mime = ['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type => MediaRecorder.isTypeSupported(type));
-        const capture = (outputCanvas as any).captureStream;
-        if (!mime || !capture) {
-          alert(`${exportResolution} H.264 is unavailable and this browser has no WebM encoder for ${width} × ${height}.`);
-          return;
-        }
-        const exportRender = (window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'start'|'restore'|'frame',width?:number,height?:number,ratio?:number,time?:number)=>void)|undefined;
-        if (!exportRender) throw new Error('High-resolution scene renderer is not available.');
-        const waitMotion=(window as any).__PARALLAX_WAIT_MOTION__ as (()=>Promise<void>)|undefined;if(waitMotion)await waitMotion();
-        exportRender('start',width,height,exportRatio);
-        setPlaying(false);
-        const stream = capture.call(outputCanvas,0) as MediaStream;
-        const videoTrack = stream.getVideoTracks()[0] as any;
-        const chunks:BlobPart[]=[];
-        const recorder = new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:exportResolution==='4K'?40000000:exportResolution==='2K'?24000000:16000000});
-        recorder.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data);};
-        const stopped=new Promise<void>((resolve,reject)=>{recorder.onerror=()=>reject(new Error('WebM recording failed.'));recorder.onstop=()=>resolve();});
-        recorder.start(250);
-        try {
-          for(let frameIndex=0;frameIndex<totalFrames;frameIndex++){
-            const time=frameIndex/fps;
-            await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
-            exportRender('frame',undefined,undefined,undefined,time);
-            (sourceCanvas.getContext('webgl2')||sourceCanvas.getContext('webgl'))?.finish();
-            outputContext.drawImage(sourceCanvas,0,0,width,height);
-            if(videoTrack.requestFrame)videoTrack.requestFrame();
-            await new Promise(resolve=>setTimeout(resolve,1000/fps));
-          }
-        } finally {if(recorder.state!=='inactive')recorder.stop();}
-        await stopped;stream.getTracks().forEach(track=>track.stop());
-        const blob=new Blob(chunks,{type:mime});if(!blob.size)throw new Error('WebM export was empty.');
-        const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;
-        link.download=(projectName.trim()||'parallax-scene').replace(/[^a-z0-9-_]+/gi,'-')+'.webm';
-        document.body.appendChild(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),10000);
-        alert(`${exportResolution} WebM export complete at ${width} × ${height}.`);return;
-      }
-      // Apply the negotiated encoder dimensions to the frame source too.
-      outputCanvas.width = width;
-      outputCanvas.height = height;
-      const target = new ArrayBufferTarget();
-      const muxer = new Muxer({
-        target,
-        video: { codec: 'avc', width, height, frameRate: fps },
-        fastStart: 'in-memory'
-      });
-      let encodeError: Error | null = null;
-      encoder = new VideoEncoder({
-        output: (chunk, metadata) => muxer.addVideoChunk(chunk, metadata),
-        error: error => { encodeError = error; }
-      });
-      encoder.configure(support.config);
       const exportRender = (window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'start'|'restore'|'frame',width?:number,height?:number,ratio?:number,time?:number)=>void)|undefined;
-      if (!exportRender) throw new Error('High-resolution scene renderer is not available.');
+      if (!exportRender) throw new Error('High-resolution WebGL renderer is not available.');
       const waitMotion=(window as any).__PARALLAX_WAIT_MOTION__ as (()=>Promise<void>)|undefined;
-      if(waitMotion)await waitMotion();
-      exportRender('start', width, height, exportRatio);
-      setPlaying(false);
-      for (let frameIndex = 0; frameIndex < totalFrames; frameIndex++) {
-        if (encodeError) throw encodeError;
-        const time = frameIndex / fps;
-        const cameraFrames=[...keyframes].sort((a,b)=>a.time-b.time);
-        const cameraBefore=[...cameraFrames].reverse().find(frame=>frame.time<=time)??cameraFrames[0];
-        const cameraAfter=cameraFrames.find(frame=>frame.time>=time)??cameraFrames[cameraFrames.length-1];
-        const cameraSpan=cameraAfter.time-cameraBefore.time;
-        const cameraRaw=cameraSpan<=0?0:Math.max(0,Math.min(1,(time-cameraBefore.time)/cameraSpan));
-        const cameraT=cameraRaw*cameraRaw*(3-2*cameraRaw);
-        const ca=cameraBefore.camera, cb=cameraAfter.camera;
-        (window as any).__PARALLAX_EXPORT_CAMERA__={
-          x:ca.x+(cb.x-ca.x)*cameraT,y:ca.y+(cb.y-ca.y)*cameraT,
-          zoom:ca.zoom+(cb.zoom-ca.zoom)*cameraT,z:(ca.z??20)+((cb.z??20)-(ca.z??20))*cameraT,
-          roll:(ca.roll??0)+((cb.roll??0)-(ca.roll??0))*cameraT,
-          yaw:(ca.yaw??0)+((cb.yaw??0)-(ca.yaw??0))*cameraT,
-          pitch:(ca.pitch??0)+((cb.pitch??0)-(ca.pitch??0))*cameraT
+      if(waitMotion) await waitMotion();
+
+      setExportProgress('Loading FFmpeg engine…');
+      const runtime=await loadFFmpegRuntime();
+      ffmpeg=runtime.ffmpeg;
+      progressListener=({progress})=>setExportProgress('Encoding MP4… '+Math.round(Math.max(0,Math.min(1,progress))*100)+'%');
+      ffmpeg.on('progress',progressListener);
+
+      exportRender('start',width,height,exportRatio);
+      const sortedFrames=[...keyframes].sort((a,b)=>a.time-b.time);
+      const updateCameraAtTime=(time:number) => {
+        const before=[...sortedFrames].reverse().find(frame=>frame.time<=time)??sortedFrames[0];
+        const after=sortedFrames.find(frame=>frame.time>=time)??sortedFrames[sortedFrames.length-1];
+        const span=after.time-before.time;
+        const raw=span<=0?0:Math.max(0,Math.min(1,(time-before.time)/span));
+        const t=raw*raw*(3-2*raw);
+        const a=before.camera,b=after.camera;
+        const cameraAtTime:CameraTransform={
+          x:a.x+(b.x-a.x)*t,
+          y:a.y+(b.y-a.y)*t,
+          zoom:a.zoom+(b.zoom-a.zoom)*t,
+          z:(a.z??20)+((b.z??20)-(a.z??20))*t,
+          roll:(a.roll??0)+((b.roll??0)-(a.roll??0))*t,
+          yaw:(a.yaw??0)+((b.yaw??0)-(a.yaw??0))*t,
+          pitch:(a.pitch??0)+((b.pitch??0)-(a.pitch??0))*t,
+          dollyZoom:(a.dollyZoom??20)+((b.dollyZoom??20)-(a.dollyZoom??20))*t
         };
-        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-        exportRender('frame',undefined,undefined,undefined,time);
-        (sourceCanvas.getContext('webgl2')||sourceCanvas.getContext('webgl'))?.finish();
-        outputContext.drawImage(sourceCanvas, 0, 0, width, height);
-        const frame = new VideoFrame(outputCanvas, {
-          timestamp: Math.round(frameIndex * 1_000_000 / fps),
-          duration: Math.round(1_000_000 / fps)
+        (window as any).__PARALLAX_EXPORT_CAMERA__=cameraAtTime;
+        (window as any).__PARALLAX_EXPORT_CAMERA_TIME__=time;
+      };
+      const updateLayersAtTime=(time:number) => {
+        const before=[...sortedFrames].reverse().find(frame=>frame.time<=time)??sortedFrames[0];
+        const after=sortedFrames.find(frame=>frame.time>=time)??sortedFrames[sortedFrames.length-1];
+        const span=after.time-before.time;
+        const raw=span<=0?0:Math.max(0,Math.min(1,(time-before.time)/span));
+        const t=t=>t*t*(3-2*t);
+        const eased=t(raw);
+        const transforms:Record<string,Transform>={};
+        layers.forEach(layer=>{
+          const a=before.layers[layer.id],b=after.layers[layer.id];
+          if(!a&&!b)return;
+          if(!a){transforms[layer.id]=b;return;}
+          if(!b){transforms[layer.id]=a;return;}
+          const rotationDelta=THREE.MathUtils.euclideanModulo(b.rotation-a.rotation+180,360)-180;
+          transforms[layer.id]={
+            x:a.x+(b.x-a.x)*eased,
+            y:a.y+(b.y-a.y)*eased,
+            z:a.z+(b.z-a.z)*eased,
+            scale:a.scale+(b.scale-a.scale)*eased,
+            scaleX:(a.scaleX??1)+((b.scaleX??1)-(a.scaleX??1))*eased,
+            scaleY:(a.scaleY??1)+((b.scaleY??1)-(a.scaleY??1))*eased,
+            scaleZ:(a.scaleZ??1)+((b.scaleZ??1)-(a.scaleZ??1))*eased,
+            rotation:a.rotation+rotationDelta*eased,
+            opacity:a.opacity+(b.opacity-a.opacity)*eased
+          };
         });
-        encoder.encode(frame, { keyFrame: frameIndex % (fps * 2) === 0 });
-        frame.close();
-        while (encoder.encodeQueueSize > 6) {
-          await new Promise(resolve => setTimeout(resolve, 10));
-          if (encodeError) throw encodeError;
+        (window as any).__PARALLAX_EXPORT_LAYERS__=transforms;
+      };
+
+      for(let frameIndex=0;frameIndex<totalFrames;frameIndex++){
+        const time=frameIndex/fps;
+        updateCameraAtTime(time);
+        updateLayersAtTime(time);
+        exportRender('frame',undefined,undefined,undefined,time);
+        const gl=sourceCanvas.getContext('webgl2')||sourceCanvas.getContext('webgl');
+        gl?.finish();
+        const frameBlob:Blob=await new Promise((resolve,reject)=>{
+          sourceCanvas.toBlob(blob=>blob&&blob.size?resolve(blob):reject(new Error('PNG frame '+frameIndex+' could not be read from the WebGL work canvas.')),'image/png');
+        });
+        const filename='frame'+String(frameIndex).padStart(5,'0')+'.png';
+        await ffmpeg.writeFile(filename,await runtime.fetchFile(frameBlob));
+        writtenFiles.push(filename);
+        if(frameIndex%3===0||frameIndex===totalFrames-1){
+          setExportProgress('Rendering frames '+(frameIndex+1)+' / '+totalFrames);
+          await new Promise(resolve=>setTimeout(resolve,0));
         }
       }
-      await encoder.flush();
-      if (encodeError) throw encodeError;
-      encoder.close();
-      encoder = null;
-      muxer.finalize();
-      const blob = new Blob([target.buffer], { type: 'video/mp4' });
-      if (!blob.size) throw new Error('The MP4 file was empty.');
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = (projectName.trim() || 'parallax-scene').replace(/[^a-z0-9-_]+/gi, '-') + '.mp4';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
-      alert('MP4 export complete. The H.264 video is ready for Samsung Gallery.');
-    } catch (error) {
-      console.error('PARALLAX MP4 export failed:', error);
-      alert(error instanceof Error ? 'MP4 export failed: ' + error.message : 'MP4 export failed. Please try again.');
+
+      setExportProgress('Encoding H.264 MP4…');
+      const exitCode=await ffmpeg.exec([
+        '-framerate','30',
+        '-start_number','0',
+        '-i','frame%05d.png',
+        '-frames:v',String(totalFrames),
+        '-c:v','libx264',
+        '-preset','ultrafast',
+        '-crf','18',
+        '-pix_fmt','yuv420p',
+        '-movflags','+faststart',
+        'output.mp4'
+      ]);
+      if(exitCode!==0)throw new Error('FFmpeg could not encode the MP4 (exit code '+exitCode+').');
+      const output=await ffmpeg.readFile('output.mp4');
+      const videoBlob=new Blob([output],{type:'video/mp4'});
+      if(!videoBlob.size)throw new Error('FFmpeg produced an empty MP4 file.');
+      const url=URL.createObjectURL(videoBlob);
+      const link=document.createElement('a');
+      link.href=url;
+      link.download=(projectName.trim()||'parallax-scene').replace(/[^a-z0-9-_]+/gi,'-')+'.mp4';
+      document.body.appendChild(link);link.click();link.remove();
+      window.setTimeout(()=>URL.revokeObjectURL(url),10000);
+      setExportProgress('MP4 export complete.');
+    } catch(error) {
+      console.error('PARALLAX FFmpeg MP4 export failed:',error);
+      alert(error instanceof Error?'MP4 export failed: '+error.message:'MP4 export failed. Please try again.');
     } finally {
-      try { ((window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'restore')=>void)|undefined)?.('restore'); } catch { /* keep the editor usable if restoring the preview fails */ }
-      if (encoder && encoder.state !== 'closed') encoder.close();
-      setPlaying(false);
+      if(ffmpeg&&progressListener)ffmpeg.off('progress',progressListener);
+      if(ffmpeg){
+        for(const filename of writtenFiles){try{await ffmpeg.deleteFile(filename);}catch{/* already removed */}}
+        try{await ffmpeg.deleteFile('output.mp4');}catch{/* no output on failed export */}
+      }
+      try{((window as any).__PARALLAX_EXPORT_RENDER__ as ((mode:'restore')=>void)|undefined)?.('restore');}catch{/* keep the editor usable */}
+      delete (window as any).__PARALLAX_EXPORT_LAYERS__;
+      delete (window as any).__PARALLAX_EXPORT_CAMERA_TIME__;
+      setExporting(false);
       setPlayhead(0);
+      setTimeout(()=>setExportProgress(''),2500);
     }
   };
   const loadProject = async (file: File) => {
@@ -1463,8 +1469,9 @@ export default function App() {
     <header className="topbar">
       <div className="brand"><div className="brand-mark">P</div><div><b>PARALLAX</b><small>2.5 CINEMATIC STUDIO</small></div></div>
       <div className="project-title"><input value={projectName} onChange={e=>setProjectName(e.target.value)} aria-label="Project name"/><span className="saved-dot"/><small>SESSION</small></div>
-      <div className="top-actions"><button className="icon-btn" title="Open PARALLAX project" onClick={()=>projectFileRef.current?.click()}><FolderOpen size={17}/></button><button className="icon-btn" title="Open content library" aria-label="Open content library" onClick={()=>setLibraryOpen(true)}><Layers3 size={17}/></button><button className="icon-btn" title="Save project JSON" onClick={saveProject}><Download size={17}/></button><button className="icon-btn mobile-hidden" title="Undo" aria-label="Undo" disabled={undoStack.current.length===0} onClick={undo}><Undo2 size={17}/></button><button className="icon-btn mobile-hidden" title="Redo" aria-label="Redo" disabled={redoStack.current.length===0} onClick={redo}><Redo2 size={17}/></button><label className="format-control export-resolution-control"><span>EXPORT</span><select className="format-select" value={exportResolution} onChange={e=>setExportResolution(e.target.value as '1080p'|'2K'|'4K')} aria-label="Export resolution"><option value="1080p">1080p</option><option value="2K">2K</option><option value="4K">4K</option></select></label><button className="export-btn image-render-btn" onClick={renderHighQualityImage} disabled={renderingImage} title={`Render PNG at ${exportResolution}`}><ImageIcon size={15}/>{renderingImage?'Rendering…':'Render Image'}</button><button className="export-btn" onClick={exportVideo} title={`Export MP4 at ${exportResolution}`}><Film size={15}/> Export Video</button></div>
+      <div className="top-actions"><button className="icon-btn" title="Open PARALLAX project" onClick={()=>projectFileRef.current?.click()}><FolderOpen size={17}/></button><button className="icon-btn" title="Open content library" aria-label="Open content library" onClick={()=>setLibraryOpen(true)}><Layers3 size={17}/></button><button className="icon-btn" title="Save project JSON" onClick={saveProject}><Download size={17}/></button><button className="icon-btn mobile-hidden" title="Undo" aria-label="Undo" disabled={undoStack.current.length===0} onClick={undo}><Undo2 size={17}/></button><button className="icon-btn mobile-hidden" title="Redo" aria-label="Redo" disabled={redoStack.current.length===0} onClick={redo}><Redo2 size={17}/></button><label className="format-control export-resolution-control"><span>EXPORT</span><select className="format-select" value={exportResolution} onChange={e=>setExportResolution(e.target.value as '1080p'|'2K'|'4K')} aria-label="Export resolution"><option value="1080p">1080p</option><option value="2K">2K</option><option value="4K">4K</option></select></label><button className="export-btn image-render-btn" onClick={renderHighQualityImage} disabled={renderingImage} title={`Render PNG at ${exportResolution}`}><ImageIcon size={15}/>{renderingImage?'Rendering…':'Render Image'}</button><button className="export-btn" onClick={exportVideo} disabled={exporting||renderingImage} title={`Export MP4 at ${exportResolution}`}><Film size={15}/>{exporting?'Exporting…':'Export Video'}</button></div>
     </header>
+    {exporting && <div role="status" aria-live="polite" style={{position:'fixed',zIndex:10000,top:72,left:'50%',transform:'translateX(-50%)',maxWidth:'calc(100vw - 24px)',padding:'10px 16px',borderRadius:12,background:'#171923',border:'1px solid #514b72',color:'#f4f0ff',fontSize:13,boxShadow:'0 8px 28px rgba(0,0,0,.35)',whiteSpace:'nowrap'}}>{exportProgress}</div>}
     <div className="workspace">
       <aside className="left-rail">
         <button className="rail-item active" onClick={()=>setTab('layers')} title="Return to scene layers"><Move3D/><span>Scene</span></button>
