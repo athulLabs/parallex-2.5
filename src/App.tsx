@@ -1092,13 +1092,15 @@ export default function App() {
         const moduleUrl='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.1/+esm';
         const {pipeline,env}=await import(/* @vite-ignore */ moduleUrl);
         env.allowLocalModels=false;
+        env.allowRemoteModels=true;
+        env.remoteHost='https://cdn.jsdelivr.net/npm/@xenova/transformers@';
+        env.remotePathTemplate='{model}/resolve/main/';
         env.useBrowserCache=true;
         env.backends.onnx.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.1/dist/';
         const depthEstimator=await pipeline(
           'depth-estimation',
           'Xenova/depth-anything-small',
           {
-            device:'webgpu',
             quantized:true,
             progress_callback:(progress:any)=>{
               const status=progress?.status??'Downloading model';
@@ -1110,68 +1112,85 @@ export default function App() {
             }
           }
         );
-        setAiSplitLoading('Estimating depth…');
+        setAiSplitLoading('Estimating image depth…');
         sourceUrl=URL.createObjectURL(file);
         const image=new Image();
         image.src=sourceUrl;
         await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('Could not read the selected image.'));});
         const result=await depthEstimator(sourceUrl);
-        const depthMap=result?.depth;
-        if(!depthMap?.data||!depthMap.width||!depthMap.height)throw new Error('The depth model returned an unsupported map.');
-        const values=depthMap.data as ArrayLike<number>;
-        let min=Infinity,max=-Infinity;
-        for(let i=0;i<values.length;i++){const value=Number(values[i]);if(Number.isFinite(value)){min=Math.min(min,value);max=Math.max(max,value);}}
-        if(!Number.isFinite(min)||!Number.isFinite(max)||max-min<1e-8)throw new Error('Could not calculate useful depth ranges.');
-        const mapCanvas=document.createElement('canvas');
-        mapCanvas.width=depthMap.width;mapCanvas.height=depthMap.height;
-        const mapCtx=mapCanvas.getContext('2d');
-        if(!mapCtx)throw new Error('Canvas is unavailable.');
-        const mapPixels=mapCtx.createImageData(mapCanvas.width,mapCanvas.height);
-        for(let i=0;i<values.length;i++){
-          const normalized=(Number(values[i])-min)/(max-min);
-          const pixel=i*4;
-          mapPixels.data[pixel]=255;mapPixels.data[pixel+1]=255;mapPixels.data[pixel+2]=255;
-          mapPixels.data[pixel+3]=Math.max(0,Math.min(255,Math.round(normalized*255)));
-        }
-        mapCtx.putImageData(mapPixels,0,0);
-        const sourceCanvas=document.createElement('canvas');
-        sourceCanvas.width=image.naturalWidth;sourceCanvas.height=image.naturalHeight;
-        const sourceCtx=sourceCanvas.getContext('2d');
-        if(!sourceCtx)throw new Error('Could not prepare source image.');
-        sourceCtx.drawImage(image,0,0);
-        const depthCanvas=document.createElement('canvas');
-        depthCanvas.width=image.naturalWidth;depthCanvas.height=image.naturalHeight;
-        const depthCtx=depthCanvas.getContext('2d');
-        if(!depthCtx)throw new Error('Could not prepare depth map.');
-        depthCtx.drawImage(mapCanvas,0,0,depthCanvas.width,depthCanvas.height);
-        const depthPixels=depthCtx.getImageData(0,0,depthCanvas.width,depthCanvas.height).data;
-        const sourcePixels=sourceCtx.getImageData(0,0,sourceCanvas.width,sourceCanvas.height).data;
-        const slotDepths=[-6,-3.5,-1.5,0,2,4];
-        const additions:Layer[]=[];
-        for(let range=0;range<6;range++){
-          setAiSplitLoading('Creating layer '+(range+1)+' of 6…');
-          const output=document.createElement('canvas');
-          output.width=sourceCanvas.width;output.height=sourceCanvas.height;
-          const ctx=output.getContext('2d');
-          if(!ctx)throw new Error('Could not create a layer canvas.');
-          const pixels=ctx.createImageData(output.width,output.height);
-          const lower=range/6,upper=(range+1)/6;
-          for(let p=0;p<sourcePixels.length;p+=4){
-            const d=depthPixels[p+3]/255;
-            const keep=d>=lower&&(range===5?d<=upper:d<upper);
-            pixels.data[p]=sourcePixels[p];pixels.data[p+1]=sourcePixels[p+1];pixels.data[p+2]=sourcePixels[p+2];
-            pixels.data[p+3]=keep?sourcePixels[p+3]:0;
+        const depthRawImage=result?.depth;
+        if(!depthRawImage?.data||!depthRawImage.width||!depthRawImage.height)throw new Error('The model did not return a valid depth image.');
+
+        const sliceDepthToLayers=async():Promise<Layer[]>=>{
+          const depthValues=depthRawImage.data as ArrayLike<number>;
+          const depthWidth=Number(depthRawImage.width),depthHeight=Number(depthRawImage.height);
+          let min=Infinity,max=-Infinity;
+          for(let i=0;i<depthValues.length;i++){
+            const value=Number(depthValues[i]);
+            if(Number.isFinite(value)){min=Math.min(min,value);max=Math.max(max,value);}
           }
-          ctx.putImageData(pixels,0,0);
-          const blob=await new Promise<Blob>((resolve,reject)=>output.toBlob(value=>value?resolve(value):reject(new Error('Could not encode layer '+(range+1)+'.')),'image/png'));
-          additions.push({
-            id:uid(),name:'AI Depth '+(range+1),fileName:file.name+' · depth '+(range+1),
-            url:URL.createObjectURL(blob),...getLayerSpawnPosition(slotDepths[range]),z:slotDepths[range],
-            scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,
-            motionX:0,motionY:0,motionRotation:0,motionSpeed:1
-          });
-        }
+          if(!Number.isFinite(min)||!Number.isFinite(max)||max-min<1e-8)throw new Error('The depth map has no usable depth range.');
+          const depthCanvas=document.createElement('canvas');
+          depthCanvas.width=depthWidth;depthCanvas.height=depthHeight;
+          const depthCtx=depthCanvas.getContext('2d');
+          if(!depthCtx)throw new Error('Could not create the depth-map canvas.');
+          const depthImage=depthCtx.createImageData(depthWidth,depthHeight);
+          for(let i=0;i<depthValues.length;i++){
+            const normalized=Math.max(0,Math.min(255,Math.round((Number(depthValues[i])-min)/(max-min)*255)));
+            const p=i*4;
+            depthImage.data[p]=normalized;
+            depthImage.data[p+1]=normalized;
+            depthImage.data[p+2]=normalized;
+            depthImage.data[p+3]=255;
+          }
+          depthCtx.putImageData(depthImage,0,0);
+
+          const sourceCanvas=document.createElement('canvas');
+          sourceCanvas.width=image.naturalWidth;sourceCanvas.height=image.naturalHeight;
+          const sourceCtx=sourceCanvas.getContext('2d');
+          if(!sourceCtx)throw new Error('Could not prepare the source image.');
+          sourceCtx.drawImage(image,0,0);
+          const sourcePixels=sourceCtx.getImageData(0,0,sourceCanvas.width,sourceCanvas.height).data;
+          const alignedDepth=document.createElement('canvas');
+          alignedDepth.width=sourceCanvas.width;alignedDepth.height=sourceCanvas.height;
+          const alignedCtx=alignedDepth.getContext('2d');
+          if(!alignedCtx)throw new Error('Could not align the depth map.');
+          alignedCtx.drawImage(depthCanvas,0,0,alignedDepth.width,alignedDepth.height);
+          const depthPixels=alignedCtx.getImageData(0,0,alignedDepth.width,alignedDepth.height).data;
+          const layerZ=[-6,-3.5,-1.5,0,2,4];
+          const created:Layer[]=[];
+          for(let i=0;i<6;i++){
+            setAiSplitLoading('Slicing depth layer '+(i+1)+' of 6…');
+            const lower=i*255/6,upper=(i+1)*255/6;
+            const canvas=document.createElement('canvas');
+            canvas.width=sourceCanvas.width;canvas.height=sourceCanvas.height;
+            const ctx=canvas.getContext('2d');
+            if(!ctx)throw new Error('Could not create layer '+(i+1)+'.');
+            const output=ctx.createImageData(canvas.width,canvas.height);
+            for(let p=0;p<sourcePixels.length;p+=4){
+              const depth=depthPixels[p];
+              const matches=depth>=lower&&(i===5?depth<=upper:depth<upper);
+              output.data[p]=sourcePixels[p];
+              output.data[p+1]=sourcePixels[p+1];
+              output.data[p+2]=sourcePixels[p+2];
+              output.data[p+3]=matches?sourcePixels[p+3]:0;
+            }
+            ctx.putImageData(output,0,0);
+            const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('PNG encoding failed for layer '+(i+1)+'.')),'image/png'));
+            const z=layerZ[i];
+            created.push({
+              id:uid(),name:'AI Depth '+(i+1),fileName:file.name+' · depth '+(i+1),
+              url:URL.createObjectURL(blob),...getLayerSpawnPosition(z),z,
+              scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,
+              motionX:0,motionY:0,motionRotation:0,motionSpeed:1
+            });
+          }
+          return created;
+        };
+
+        const additions=await sliceDepthToLayers();
         recordHistory();
+        // This editor stores all six generated slices in its single layers collection.
         setLayers(prev=>[...prev,...additions]);
         setSelectedId(additions[3]?.id??additions[0]?.id??null);
         setTab('properties');
