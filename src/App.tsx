@@ -1086,13 +1086,32 @@ export default function App() {
       const file=input.files?.[0];
       if(!file)return;
       if(!file.type.startsWith('image/')){setAiSplitLoading('Please choose an image.');return;}
-      setAiSplitLoading('Loading depth AI model (first use may take a while)…');
+      setAiSplitLoading('Loading depth AI model…');
+      let sourceUrl:string|undefined;
       try{
-        const moduleUrl='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.1';
-        const {pipeline}=await import(/* @vite-ignore */ moduleUrl);
-        const depthEstimator=await pipeline('depth-estimation','Xenova/depth-anything-v2-small',{device:'webgpu'});
+        const moduleUrl='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.1/+esm';
+        const {pipeline,env}=await import(/* @vite-ignore */ moduleUrl);
+        env.allowLocalModels=false;
+        env.useBrowserCache=true;
+        env.backends.onnx.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.1/dist/';
+        const depthEstimator=await pipeline(
+          'depth-estimation',
+          'Xenova/depth-anything-small',
+          {
+            device:'webgpu',
+            quantized:true,
+            progress_callback:(progress:any)=>{
+              const status=progress?.status??'Downloading model';
+              const loaded=Number(progress?.loaded),total=Number(progress?.total);
+              const percent=Number.isFinite(loaded)&&Number.isFinite(total)&&total>0
+                ?' '+Math.round(loaded/total*100)+'%'
+                :'';
+              setAiSplitLoading(status+percent);
+            }
+          }
+        );
         setAiSplitLoading('Estimating depth…');
-        const sourceUrl=URL.createObjectURL(file);
+        sourceUrl=URL.createObjectURL(file);
         const image=new Image();
         image.src=sourceUrl;
         await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('Could not read the selected image.'));});
@@ -1126,6 +1145,7 @@ export default function App() {
         if(!depthCtx)throw new Error('Could not prepare depth map.');
         depthCtx.drawImage(mapCanvas,0,0,depthCanvas.width,depthCanvas.height);
         const depthPixels=depthCtx.getImageData(0,0,depthCanvas.width,depthCanvas.height).data;
+        const sourcePixels=sourceCtx.getImageData(0,0,sourceCanvas.width,sourceCanvas.height).data;
         const slotDepths=[-6,-3.5,-1.5,0,2,4];
         const additions:Layer[]=[];
         for(let range=0;range<6;range++){
@@ -1136,8 +1156,6 @@ export default function App() {
           if(!ctx)throw new Error('Could not create a layer canvas.');
           const pixels=ctx.createImageData(output.width,output.height);
           const lower=range/6,upper=(range+1)/6;
-          // Copy source pixels and use the depth interval as the alpha mask.
-          const sourcePixels=sourceCtx.getImageData(0,0,output.width,output.height).data;
           for(let p=0;p<sourcePixels.length;p+=4){
             const d=depthPixels[p+3]/255;
             const keep=d>=lower&&(range===5?d<=upper:d<upper);
@@ -1157,11 +1175,12 @@ export default function App() {
         setLayers(prev=>[...prev,...additions]);
         setSelectedId(additions[3]?.id??additions[0]?.id??null);
         setTab('properties');
-        URL.revokeObjectURL(sourceUrl);
-        setAiSplitLoading('');
+        setAiSplitLoading('AI Split complete · 6 layers added.');
       }catch(error){
         console.error('AI Split failed:',error);
-        setAiSplitLoading('AI Split failed: '+(error instanceof Error?error.message:'Unknown error'));
+        setAiSplitLoading('AI Split failed: '+(error instanceof Error?error.message:String(error)));
+      }finally{
+        if(sourceUrl)URL.revokeObjectURL(sourceUrl);
       }
     };
     input.click();
