@@ -1382,7 +1382,7 @@ export default function App() {
   };
   const exportVideo = async () => {
     const sourceCanvas = (window as any).__PARALLAX_WORK_CANVAS__ as HTMLCanvasElement | null;
-    if (!sourceCanvas || !workRendererRef.current) { alert('The WebGL export renderer is not ready yet.'); return; }
+    if (!sourceCanvas) { alert('The WebGL export renderer is not ready yet.'); return; }
     if (keyframes.length < 2) { alert('Add at least two keyframes at different times before exporting a video.'); return; }
     const fps = 30;
     const totalFrames = Math.max(1, Math.ceil(duration * fps));
@@ -1441,8 +1441,8 @@ export default function App() {
         const after=sortedFrames.find(frame=>frame.time>=time)??sortedFrames[sortedFrames.length-1];
         const span=after.time-before.time;
         const raw=span<=0?0:Math.max(0,Math.min(1,(time-before.time)/span));
-        const t=t=>t*t*(3-2*t);
-        const eased=t(raw);
+        const ease=(value:number)=>value*value*(3-2*value);
+        const eased=ease(raw);
         const transforms:Record<string,Transform>={};
         layers.forEach(layer=>{
           const a=before.layers[layer.id],b=after.layers[layer.id];
