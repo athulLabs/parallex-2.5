@@ -213,8 +213,9 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     let usingWebGPUPreview = false;
     let rendererDisposed = false;
     const installPreviewCanvas = (canvas: HTMLCanvasElement) => {
-      if (visibleCanvas.parentNode === host.current) host.current.replaceChild(canvas, visibleCanvas);
-      else host.current?.appendChild(canvas);
+      const parent = host.current;
+      if (parent && visibleCanvas.parentNode === parent) parent.replaceChild(canvas, visibleCanvas);
+      else parent?.appendChild(canvas);
       visibleCanvas = canvas;
       visibleCanvas.style.touchAction = 'none';
       visibleCanvas.className = 'parallax-preview-canvas';
