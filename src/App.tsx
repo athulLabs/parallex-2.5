@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-// @ts-expect-error Three.js 0.171 exposes this addon at runtime; @types/three omits its declaration.
 import { WebGPURenderer } from 'three/webgpu';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import MaskEditor from './MaskEditor';
