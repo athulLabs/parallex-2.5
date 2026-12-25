@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+// @ts-expect-error Three.js 0.171 exposes this addon at runtime; @types/three omits its declaration.
+import { WebGPURenderer } from 'three/addons/renderers/webgpu/WebGPURenderer.js';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import MaskEditor from './MaskEditor';
 import MotionStudio from './MotionStudio';
@@ -258,7 +260,6 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         return;
       }
       try {
-        const { WebGPURenderer } = await import('three/addons/renderers/webgpu/WebGPURenderer.js');
         if (rendererDisposed || sceneUsesCustomGLSL()) return;
         const nextCanvas = document.createElement('canvas');
         nextCanvas.style.touchAction = 'none';
