@@ -1,8 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import MaskEditor from './MaskEditor';
 import MotionStudio from './MotionStudio';
@@ -189,10 +186,6 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     camera.position.set(0, 0, 20);
     camera.lookAt(0, 0, 0);
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
-    const composer=new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene,camera));
-    const bokehPass=new BokehPass(scene,camera,{focus:20,aperture:.001,maxblur:.01});
-    composer.addPass(bokehPass);
     // ULTRA: render at native device density (up to 3x) with MSAA enabled.
     renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -360,7 +353,6 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         outputFrameRef.current.style.height=frameH+'px';
       }
       renderer.setSize(w, h);
-      composer.setSize(w,h);
     };
     const observer = new ResizeObserver(resize); observer.observe(host.current); resize();
     let frameId = 0;
@@ -445,18 +437,29 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       applyCameraFraming(camera,cameraSettingsRef.current);
       applyCameraEffects(camera,time,cameraFxRef.current);
       if(depthOfFieldRef.current){
-        const focusLayer=layersRef.current.find(layer=>layer.id===selectedId&&layer.visible)
-          ??layersRef.current.find(layer=>layer.slot===4&&layer.visible)
-          ??layersRef.current.find(layer=>layer.slot===3&&layer.visible);
-        const focusMesh=focusLayer?meshes.current.get(focusLayer.id):undefined;
-        const focusPoint=focusMesh?.position.clone()??new THREE.Vector3(0,0,0);
+        // Layer-local blur preserves the original colour pipeline and only softens layers
+        // outside the selected focus plane. No full-frame post-processing pass is used.
+        const visibleLayers=layersRef.current.filter(layer=>layer.visible);
+        const focusLayer=visibleLayers.find(layer=>layer.id===selectedId)
+          ??visibleLayers.find(layer=>layer.slot===4)
+          ??visibleLayers.find(layer=>layer.slot===3);
         const viewDirection=camera.getWorldDirection(new THREE.Vector3());
-        const autoDistance=camera.position.clone().sub(focusPoint).dot(viewDirection);
-        const focusDistance=dofAutoFocusRef.current?autoDistance:dofFocusDistanceRef.current;
-        (bokehPass.uniforms as any).focus.value=THREE.MathUtils.clamp(focusDistance,.1,100);
-        (bokehPass.uniforms as any).aperture.value=dofApertureRef.current;
-        composer.render();
-      }else renderer.render(scene,camera);
+        const focusMesh=focusLayer?meshes.current.get(focusLayer.id):undefined;
+        const focusPoint=focusMesh?.position.clone() ?? new THREE.Vector3(0,0,0);
+        const focusDepth=dofAutoFocusRef.current
+          ? camera.position.clone().sub(focusPoint).dot(viewDirection)
+          : dofFocusDistanceRef.current;
+        const aperture=THREE.MathUtils.clamp(dofApertureRef.current,0,0.003);
+        visibleLayers.forEach(layer=>{
+          const uniforms=meshes.current.get(layer.id)?.userData.fxUniforms;
+          if(!uniforms?.uFxBlur) return;
+          const mesh=meshes.current.get(layer.id)!;
+          const layerDepth=camera.position.clone().sub(mesh.position).dot(viewDirection);
+          const dofBlur=THREE.MathUtils.clamp(Math.abs(layerDepth-focusDepth)*aperture*100,0,0.85);
+          uniforms.uFxBlur.value=Math.max(layer.fx?.blur??0,dofBlur);
+        });
+      }
+      renderer.render(scene,camera);
     };
     render();
     return () => {
@@ -760,7 +763,7 @@ export default function App() {
   const [cameraTransform, setCameraTransform] = useState<CameraTransform>({x:0,y:0,zoom:1,z:20,roll:0});
   const [cameraFx,setCameraFx]=useState({dolly:false,dollyAmount:1.25,shake:false,shakeIntensity:.5,focus:false,focusZ:0,focusBlur:.65});
   const [depthOfField,setDepthOfField]=useState(false);
-  const [dofAperture,setDofAperture]=useState(.0015);
+  const [dofAperture,setDofAperture]=useState(.00035);
   const [dofAutoFocus,setDofAutoFocus]=useState(true);
   const [dofFocusDistance,setDofFocusDistance]=useState(20);
   const cameraTransformRef = useRef<CameraTransform>(cameraTransform);
@@ -1408,7 +1411,7 @@ export default function App() {
         </div> : tab==='fx' ? <div className="properties-panel fx-panel">
           <div className="panel-heading"><div><span className="eyebrow">SELECTED LAYER ONLY</span><strong>FX Studio</strong></div><span className="fx-active-badge">{selected?selected.name:'NO LAYER'}</span></div>
           <div className="fx-subtabs"><button className={fxSubTab==='effects'?'active':''} onClick={()=>setFxSubTab('effects')}>Effects</button><button className={fxSubTab==='filters'?'active':''} onClick={()=>setFxSubTab('filters')}>Filters</button><button className={fxSubTab==='motion'?'active':''} onClick={()=>setFxSubTab('motion')}>Motion</button></div>
-           <div className="camera-control-card"><label className="environment-check"><input type="checkbox" checked={depthOfField} onChange={e=>setDepthOfField(e.target.checked)}/> <b>Depth of Field</b></label><label className="environment-check"><input type="checkbox" checked={dofAutoFocus} onChange={e=>setDofAutoFocus(e.target.checked)} disabled={!depthOfField}/> Auto-focus main subject</label><label className="fx-slider"><span>Focus distance</span><b>{dofAutoFocus?'AUTO':dofFocusDistance.toFixed(1)}</b><input type="range" min="1" max="60" step="0.1" value={dofFocusDistance} onChange={e=>setDofFocusDistance(+e.target.value)} disabled={!depthOfField||dofAutoFocus}/></label><label className="fx-slider"><span>Aperture · blur strength</span><b>{dofAperture.toFixed(4)}</b><input type="range" min="0.0001" max="0.0100" step="0.0001" value={dofAperture} onChange={e=>setDofAperture(+e.target.value)} disabled={!depthOfField}/></label><small className="fx-note">Auto-focus follows the selected layer, then Main or Mid. Live preview only.</small></div>
+           <div className="camera-control-card"><label className="environment-check"><input type="checkbox" checked={depthOfField} onChange={e=>setDepthOfField(e.target.checked)}/> <b>Depth of Field</b></label><label className="environment-check"><input type="checkbox" checked={dofAutoFocus} onChange={e=>setDofAutoFocus(e.target.checked)} disabled={!depthOfField}/> Auto-focus main subject</label><label className="fx-slider"><span>Focus distance</span><b>{dofAutoFocus?'AUTO':dofFocusDistance.toFixed(1)}</b><input type="range" min="1" max="60" step="0.1" value={dofFocusDistance} onChange={e=>setDofFocusDistance(+e.target.value)} disabled={!depthOfField||dofAutoFocus}/></label><label className="fx-slider"><span>Aperture · blur strength</span><b>{dofAperture.toFixed(4)}</b><input type="range" min="0.0001" max="0.0030" step="0.0001" value={dofAperture} onChange={e=>setDofAperture(+e.target.value)} disabled={!depthOfField}/></label><small className="fx-note">Auto-focus follows the selected layer, then Main or Mid. Live preview only.</small></div>
           {!selected ? <div className="layer-empty"><Sparkles size={22}/><b>Select a layer first</b><span>FX controls apply only to the selected layer.</span><button onClick={()=>setTab('layers')}>Choose layer</button></div> : <>
             <div className="fx-target-row"><span className="track-kind image"><Sparkles size={13}/></span><div><b>{selected.name}</b><small>Independent layer settings</small></div><button type="button" onClick={()=>updateSelected({fx:{...DEFAULT_LAYER_FX}})}>Reset FX</button></div>
             {fxSubTab==='effects' ? <div className="fx-control-list">
