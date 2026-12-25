@@ -1093,8 +1093,7 @@ export default function App() {
         const {pipeline,env}=await import(/* @vite-ignore */ moduleUrl);
         env.allowLocalModels=false;
         env.allowRemoteModels=true;
-        env.remoteHost='https://cdn.jsdelivr.net/npm/@xenova/transformers@';
-        env.remotePathTemplate='{model}/resolve/main/';
+        env.remoteHost='https://huggingface.co/';
         env.useBrowserCache=true;
         env.backends.onnx.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.1/dist/';
         const depthEstimator=await pipeline(
@@ -1102,6 +1101,7 @@ export default function App() {
           'Xenova/depth-anything-small',
           {
             quantized:true,
+            revision:'main',
             progress_callback:(progress:any)=>{
               const status=progress?.status??'Downloading model';
               const loaded=Number(progress?.loaded),total=Number(progress?.total);
