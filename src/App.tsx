@@ -889,6 +889,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
 
 export default function App() {
   const [layers, setLayers] = useState<Layer[]>([]);
+  const [aiSplitLoading,setAiSplitLoading]=useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [motionClipboard,setMotionClipboard] = useState<{sourceId:string;sourceName:string;points:{time:number;transform:Transform}[]}|null>(null);
   const [motionStatus,setMotionStatus] = useState('');
@@ -1077,6 +1078,93 @@ export default function App() {
     const next={...selected,...patch};
     const url=renderTextArtwork(next.textContent??'Text',next.textFont??'Arial',next.textSize??96,next.textColor??'#ffffff',next.textBold??false,next.textItalic??false,next.textAlign??'center',next.textStroke??'#000000',next.textStrokeWidth??0,{letterSpacing:next.textLetterSpacing??0,lineSpacing:next.textLineSpacing??1.18,shadowColor:next.textShadowColor??'#000000',shadowBlur:next.textShadowBlur??0,shadowY:next.textShadowY??0,background:next.textBackground??'#080a12',backgroundOpacity:next.textBackgroundOpacity??0,backgroundPadding:next.textBackgroundPadding??28,backgroundRadius:next.textBackgroundRadius??18,verticalAlign:next.textVerticalAlign??'middle',uppercase:next.textUppercase??false});
     updateLayer(selected.id,{...patch,url});
+  };
+  const runAISplit = async () => {
+    const input=document.createElement('input');
+    input.type='file'; input.accept='image/*';
+    input.onchange=async()=>{
+      const file=input.files?.[0];
+      if(!file)return;
+      if(!file.type.startsWith('image/')){setAiSplitLoading('Please choose an image.');return;}
+      setAiSplitLoading('Loading depth AI model (first use may take a while)…');
+      try{
+        const moduleUrl='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.1';
+        const {pipeline}=await import(/* @vite-ignore */ moduleUrl);
+        const depthEstimator=await pipeline('depth-estimation','Xenova/depth-anything-v2-small',{device:'webgpu'});
+        setAiSplitLoading('Estimating depth…');
+        const sourceUrl=URL.createObjectURL(file);
+        const image=new Image();
+        image.src=sourceUrl;
+        await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('Could not read the selected image.'));});
+        const result=await depthEstimator(sourceUrl);
+        const depthMap=result?.depth;
+        if(!depthMap?.data||!depthMap.width||!depthMap.height)throw new Error('The depth model returned an unsupported map.');
+        const values=depthMap.data as ArrayLike<number>;
+        let min=Infinity,max=-Infinity;
+        for(let i=0;i<values.length;i++){const value=Number(values[i]);if(Number.isFinite(value)){min=Math.min(min,value);max=Math.max(max,value);}}
+        if(!Number.isFinite(min)||!Number.isFinite(max)||max-min<1e-8)throw new Error('Could not calculate useful depth ranges.');
+        const mapCanvas=document.createElement('canvas');
+        mapCanvas.width=depthMap.width;mapCanvas.height=depthMap.height;
+        const mapCtx=mapCanvas.getContext('2d');
+        if(!mapCtx)throw new Error('Canvas is unavailable.');
+        const mapPixels=mapCtx.createImageData(mapCanvas.width,mapCanvas.height);
+        for(let i=0;i<values.length;i++){
+          const normalized=(Number(values[i])-min)/(max-min);
+          const pixel=i*4;
+          mapPixels.data[pixel]=255;mapPixels.data[pixel+1]=255;mapPixels.data[pixel+2]=255;
+          mapPixels.data[pixel+3]=Math.max(0,Math.min(255,Math.round(normalized*255)));
+        }
+        mapCtx.putImageData(mapPixels,0,0);
+        const sourceCanvas=document.createElement('canvas');
+        sourceCanvas.width=image.naturalWidth;sourceCanvas.height=image.naturalHeight;
+        const sourceCtx=sourceCanvas.getContext('2d');
+        if(!sourceCtx)throw new Error('Could not prepare source image.');
+        sourceCtx.drawImage(image,0,0);
+        const depthCanvas=document.createElement('canvas');
+        depthCanvas.width=image.naturalWidth;depthCanvas.height=image.naturalHeight;
+        const depthCtx=depthCanvas.getContext('2d');
+        if(!depthCtx)throw new Error('Could not prepare depth map.');
+        depthCtx.drawImage(mapCanvas,0,0,depthCanvas.width,depthCanvas.height);
+        const depthPixels=depthCtx.getImageData(0,0,depthCanvas.width,depthCanvas.height).data;
+        const slotDepths=[-6,-3.5,-1.5,0,2,4];
+        const additions:Layer[]=[];
+        for(let range=0;range<6;range++){
+          setAiSplitLoading('Creating layer '+(range+1)+' of 6…');
+          const output=document.createElement('canvas');
+          output.width=sourceCanvas.width;output.height=sourceCanvas.height;
+          const ctx=output.getContext('2d');
+          if(!ctx)throw new Error('Could not create a layer canvas.');
+          const pixels=ctx.createImageData(output.width,output.height);
+          const lower=range/6,upper=(range+1)/6;
+          // Copy source pixels and use the depth interval as the alpha mask.
+          const sourcePixels=sourceCtx.getImageData(0,0,output.width,output.height).data;
+          for(let p=0;p<sourcePixels.length;p+=4){
+            const d=depthPixels[p+3]/255;
+            const keep=d>=lower&&(range===5?d<=upper:d<upper);
+            pixels.data[p]=sourcePixels[p];pixels.data[p+1]=sourcePixels[p+1];pixels.data[p+2]=sourcePixels[p+2];
+            pixels.data[p+3]=keep?sourcePixels[p+3]:0;
+          }
+          ctx.putImageData(pixels,0,0);
+          const blob=await new Promise<Blob>((resolve,reject)=>output.toBlob(value=>value?resolve(value):reject(new Error('Could not encode layer '+(range+1)+'.')),'image/png'));
+          additions.push({
+            id:uid(),name:'AI Depth '+(range+1),fileName:file.name+' · depth '+(range+1),
+            url:URL.createObjectURL(blob),...getLayerSpawnPosition(slotDepths[range]),z:slotDepths[range],
+            scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,
+            motionX:0,motionY:0,motionRotation:0,motionSpeed:1
+          });
+        }
+        recordHistory();
+        setLayers(prev=>[...prev,...additions]);
+        setSelectedId(additions[3]?.id??additions[0]?.id??null);
+        setTab('properties');
+        URL.revokeObjectURL(sourceUrl);
+        setAiSplitLoading('');
+      }catch(error){
+        console.error('AI Split failed:',error);
+        setAiSplitLoading('AI Split failed: '+(error instanceof Error?error.message:'Unknown error'));
+      }
+    };
+    input.click();
   };
   const importFiles = (files: FileList | null) => {
     if(files?.length)recordHistory();
@@ -1541,6 +1629,10 @@ export default function App() {
         </div> : tab==='fx' ? <div className="properties-panel fx-panel">
           <div className="panel-heading"><div><span className="eyebrow">SELECTED LAYER ONLY</span><strong>FX Studio</strong></div><span className="fx-active-badge">{selected?selected.name:'NO LAYER'}</span></div>
           <div className="fx-subtabs"><button className={fxSubTab==='effects'?'active':''} onClick={()=>setFxSubTab('effects')}>Effects</button><button className={fxSubTab==='filters'?'active':''} onClick={()=>setFxSubTab('filters')}>Filters</button><button className={fxSubTab==='motion'?'active':''} onClick={()=>setFxSubTab('motion')}>Motion</button></div>
+           <div className="camera-control-card">
+             <button type="button" className="wide-secondary" onClick={()=>void runAISplit()} disabled={!!aiSplitLoading}>✨ AI Split · 1 → 6 Layers</button>
+             {aiSplitLoading&&<small className="fx-note" role="status">{aiSplitLoading}</small>}
+           </div>
            <div className="camera-control-card"><label className="environment-check"><input type="checkbox" checked={depthOfField} onChange={e=>setDepthOfField(e.target.checked)}/> <b>Depth of Field</b></label><label className="environment-check"><input type="checkbox" checked={dofAutoFocus} onChange={e=>setDofAutoFocus(e.target.checked)} disabled={!depthOfField}/> Auto-focus main subject</label><label className="fx-slider"><span>Focus distance</span><b>{dofAutoFocus?'AUTO':dofFocusDistance.toFixed(1)}</b><input type="range" min="1" max="60" step="0.1" value={dofFocusDistance} onChange={e=>setDofFocusDistance(+e.target.value)} disabled={!depthOfField||dofAutoFocus}/></label><label className="fx-slider"><span>Aperture · blur strength</span><b>{dofAperture.toFixed(4)}</b><input type="range" min="0.0001" max="0.0030" step="0.0001" value={dofAperture} onChange={e=>setDofAperture(+e.target.value)} disabled={!depthOfField}/></label><small className="fx-note">Auto-focus follows the selected layer, then Main or Mid. Live preview only.</small></div>
           {!selected ? <div className="layer-empty"><Sparkles size={22}/><b>Select a layer first</b><span>FX controls apply only to the selected layer.</span><button onClick={()=>setTab('layers')}>Choose layer</button></div> : <>
             <div className="fx-target-row"><span className="track-kind image"><Sparkles size={13}/></span><div><b>{selected.name}</b><small>Independent layer settings</small></div><button type="button" onClick={()=>updateSelected({fx:{...DEFAULT_LAYER_FX}})}>Reset FX</button></div>
