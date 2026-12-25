@@ -1098,7 +1098,7 @@ export default function App() {
         env.backends.onnx.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.1/dist/';
         const depthEstimator=await pipeline(
           'depth-estimation',
-          'Xenova/depth-anything-small',
+          'Xenova/depth-anything-small-hf',
           {
             quantized:true,
             revision:'main',
