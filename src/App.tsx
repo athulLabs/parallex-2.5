@@ -11,7 +11,7 @@ import {
 , Waves, Wind, ArrowUpRight} from 'lucide-react';
 
 type Transform = { x:number; y:number; z:number; scale:number; scaleX?:number; scaleY?:number; scaleZ?:number; rotation:number; opacity:number };
-type CameraTransform = { x:number; y:number; zoom:number; z:number; roll:number; yaw?:number; pitch?:number };
+type CameraTransform = { x:number; y:number; zoom:number; z:number; roll:number; yaw?:number; pitch?:number; dollyZoom?:number };
 type Keyframe = { id:string; time:number; layers:Record<string,Transform>; camera:CameraTransform };
 type EnvironmentPreset = 'divine'|'sunset'|'night'|'storm'|'temple'|'cosmic';
 type EnvironmentSettings = { preset: EnvironmentPreset; intensity:number; horizon:number; stars:boolean; fabric:boolean; fabricScale:number; fabricOpacity:number; fabricGlow:number; };
@@ -136,6 +136,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     camera.up.set(0,1,0);
     camera.lookAt(target);
     camera.rotateZ(roll);
+    if(framing.dollyZoom!==undefined){const z=THREE.MathUtils.clamp(framing.dollyZoom,5,30);camera.position.z=z;camera.fov=2*Math.atan((9/Math.max(.01,camera.aspect))/(2*Math.abs(z)))*180/Math.PI;}
     camera.updateProjectionMatrix();
   };
   const applyCameraEffects=(camera:THREE.PerspectiveCamera,time:number,fx:typeof cameraFx,framing:CameraTransform=cameraSettingsRef.current)=>{
@@ -1547,6 +1548,7 @@ export default function App() {
             <label>Vertical <b>{animatedCamera.y.toFixed(2)}</b><input type="range" min="-6" max="6" step=".02" value={animatedCamera.y} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({y:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
             <label>Camera zoom <b>{animatedCamera.zoom.toFixed(2)}×</b><input type="range" min=".25" max="5" step=".01" value={animatedCamera.zoom} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({zoom:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
              <label>Camera distance <b>{(animatedCamera.z??20).toFixed(1)}</b><input type="range" min="4" max="60" step=".1" value={animatedCamera.z??20} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({z:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
+             <label>Dolly Zoom <b>{(animatedCamera.dollyZoom??20).toFixed(1)}</b><input type="range" min="5" max="30" step=".1" value={animatedCamera.dollyZoom??20} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({dollyZoom:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
              <label>Camera pan X <b>{animatedCamera.x.toFixed(2)}</b><input type="range" min="-12" max="12" step=".02" value={animatedCamera.x} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({x:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
              <label>Camera pan Y <b>{animatedCamera.y.toFixed(2)}</b><input type="range" min="-12" max="12" step=".02" value={animatedCamera.y} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({y:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
              <label>Camera orbit · horizontal <b>{(animatedCamera.yaw??0).toFixed(0)}°</b><input type="range" min="-45" max="45" step=".5" value={animatedCamera.yaw??0} onPointerDown={beginCameraEdit} onChange={e=>updateCamera({yaw:+e.target.value})} onPointerUp={commitCurrentKeyframe} onPointerCancel={commitCurrentKeyframe} onKeyUp={commitCurrentKeyframe}/></label>
