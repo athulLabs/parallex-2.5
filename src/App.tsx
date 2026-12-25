@@ -474,7 +474,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         const video=mesh.userData.videoElement as HTMLVideoElement|undefined;if(video){video.pause();video.removeAttribute('src');video.load();}
         material.map?.dispose(); material.dispose();
       });
-      composer.dispose(); meshes.current.clear(); frame.geometry.dispose(); (frame.material as THREE.Material).dispose();
+       meshes.current.clear(); frame.geometry.dispose(); (frame.material as THREE.Material).dispose();
       guideGeo.dispose(); guideMaterial.dispose(); skyMesh.geometry.dispose(); skyMaterial.dispose(); skyTexture.dispose(); starGeometry.dispose(); starMaterial.dispose(); renderer.dispose();
       if (host.current?.contains(renderer.domElement)) host.current.removeChild(renderer.domElement);
     };
