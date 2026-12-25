@@ -147,7 +147,9 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     layersRef.current.forEach(layer=>{const uniforms=meshes.current.get(layer.id)?.userData.fxUniforms;if(uniforms?.uFxBlur){const base=layer.fx?.blur??0;const pull=fx.focus?Math.min(1,Math.abs(layer.z-fx.focusZ)/8)*fx.focusBlur:0;uniforms.uFxBlur.value=Math.max(base,pull);}});
   };
   const sceneRef = useRef<THREE.Scene | null>(null);
-  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const previewRendererRef = useRef<any>(null);
+  const workRendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const maybeUpgradePreviewRef = useRef<(() => Promise<void>) | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const depthOfFieldRef=useRef(depthOfField); depthOfFieldRef.current=depthOfField;
   const dofApertureRef=useRef(dofAperture); dofApertureRef.current=dofAperture;
@@ -186,14 +188,106 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     const camera = new THREE.PerspectiveCamera(20.4, 1, 0.1, 100);
     camera.position.set(0, 0, 20);
     camera.lookAt(0, 0, 0);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
-    // ULTRA: render at native device density (up to 3x) with MSAA enabled.
-    renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.NoToneMapping;
-    renderer.setClearColor(0x0e1018, 1);
-    renderer.domElement.style.touchAction = 'none';
-    host.current.appendChild(renderer.domElement);
+    const workCanvas = document.createElement('canvas');
+    const workRenderer = new THREE.WebGLRenderer({ canvas: workCanvas, antialias: true, preserveDrawingBuffer: true, alpha: true });
+    workRenderer.setPixelRatio(1);
+    workRenderer.outputColorSpace = THREE.SRGBColorSpace;
+    workRenderer.toneMapping = THREE.NoToneMapping;
+    workRenderer.setClearColor(0x0e1018, 1);
+
+    let visibleCanvas = document.createElement('canvas');
+    visibleCanvas.style.touchAction = 'none';
+    visibleCanvas.className = 'parallax-preview-canvas';
+    host.current.appendChild(visibleCanvas);
+    const createWebGLPreview = (canvas: HTMLCanvasElement) => {
+      const instance = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+      instance.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
+      instance.outputColorSpace = THREE.SRGBColorSpace;
+      instance.toneMapping = THREE.NoToneMapping;
+      instance.setClearColor(0x0e1018, 1);
+      canvas.style.touchAction = 'none';
+      canvas.className = 'parallax-preview-canvas';
+      return instance;
+    };
+    let previewRenderer: any = createWebGLPreview(visibleCanvas);
+    let usingWebGPUPreview = false;
+    let rendererDisposed = false;
+    const installPreviewCanvas = (canvas: HTMLCanvasElement) => {
+      if (visibleCanvas.parentNode === host.current) host.current.replaceChild(canvas, visibleCanvas);
+      else host.current?.appendChild(canvas);
+      visibleCanvas = canvas;
+      visibleCanvas.style.touchAction = 'none';
+      visibleCanvas.className = 'parallax-preview-canvas';
+    };
+    const sceneUsesCustomGLSL = () => {
+      const motionAdderEnabled = layersRef.current.some(layer => !!layer.motionMap);
+      let customGLSL = false;
+      scene.traverse(object => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        if (materials.some(material => material.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile)) customGLSL = true;
+      });
+      return motionAdderEnabled || customGLSL;
+    };
+    const logRendererState = () => console.log(`Preview: ${usingWebGPUPreview ? 'WebGPU' : 'WebGL'} | Work: WebGL | GLSL: ${sceneUsesCustomGLSL() ? 'on' : 'off'}`);
+    const fallbackPreviewToWebGL = () => {
+      if (rendererDisposed || !usingWebGPUPreview) return;
+      const nextCanvas = document.createElement('canvas');
+      const nextRenderer = createWebGLPreview(nextCanvas);
+      const width = Math.max(1, host.current?.clientWidth ?? 1);
+      const height = Math.max(1, host.current?.clientHeight ?? 1);
+      nextRenderer.setSize(width, height);
+      previewRenderer.dispose();
+      installPreviewCanvas(nextCanvas);
+      previewRenderer = nextRenderer;
+      previewRendererRef.current = previewRenderer;
+      usingWebGPUPreview = false;
+      logRendererState();
+    };
+    const maybeUpgradePreview = async () => {
+      if (rendererDisposed) return;
+      if (sceneUsesCustomGLSL()) {
+        fallbackPreviewToWebGL();
+        logRendererState();
+        return;
+      }
+      if (usingWebGPUPreview || !(navigator as any).gpu) {
+        logRendererState();
+        return;
+      }
+      try {
+        const { WebGPURenderer } = await import('three/addons/renderers/webgpu/WebGPURenderer.js');
+        if (rendererDisposed || sceneUsesCustomGLSL()) return;
+        const nextCanvas = document.createElement('canvas');
+        nextCanvas.style.touchAction = 'none';
+        nextCanvas.className = 'parallax-preview-canvas';
+        const nextRenderer = new WebGPURenderer({ canvas: nextCanvas, antialias: true, alpha: true });
+        await nextRenderer.init();
+        if (rendererDisposed || sceneUsesCustomGLSL()) {
+          nextRenderer.dispose();
+          return;
+        }
+        const width = Math.max(1, host.current?.clientWidth ?? 1);
+        const height = Math.max(1, host.current?.clientHeight ?? 1);
+        nextRenderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
+        nextRenderer.setSize(width, height);
+        nextRenderer.outputColorSpace = THREE.SRGBColorSpace;
+        nextRenderer.toneMapping = THREE.NoToneMapping;
+        previewRenderer.dispose();
+        installPreviewCanvas(nextCanvas);
+        previewRenderer = nextRenderer;
+        previewRendererRef.current = previewRenderer;
+        usingWebGPUPreview = true;
+        logRendererState();
+      } catch (error) {
+        console.warn('WebGPU preview unavailable; keeping WebGL preview.', error);
+        logRendererState();
+      }
+    };
+    previewRendererRef.current = previewRenderer;
+    workRendererRef.current = workRenderer;
+    (window as any).__PARALLAX_WORK_CANVAS__ = workCanvas;
     scene.add(new THREE.AmbientLight(0xffffff, 1.5));
     const makeAtmosphere = (count:number,color:number,size:number,opacity:number,spreadX:number,spreadY:number,z:number) => {
       const positions=new Float32Array(count*3), speeds=new Float32Array(count), phases=new Float32Array(count);
@@ -274,7 +368,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     const surfaceMaterial=new THREE.MeshBasicMaterial({color:0x24203d,transparent:true,opacity:.16,depthWrite:false,side:THREE.DoubleSide});
     const surface=new THREE.Mesh(surfaceGeometry,surfaceMaterial);fabricGroup.add(surface);
     fabricGroup.position.set(0,-1.1,-3.35);fabricGroup.renderOrder=-2;scene.add(fabricGroup);
-    sceneRef.current = scene; rendererRef.current = renderer; cameraRef.current = camera;
+    sceneRef.current = scene; cameraRef.current = camera;
 
     (window as any).__PARALLAX_WAIT_MOTION__ = async () => {
       const deadline=performance.now()+15000;
@@ -295,12 +389,12 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       if (mode === 'start' && width && height && ratio) {
         (window as any).__PARALLAX_EXPORT_LOCK__=true;
         (window as any).__PARALLAX_EXPORT_TIME__=0;
-        renderer.setPixelRatio(1);
-        renderer.setSize(width, height, false);
+        workRenderer.setPixelRatio(1);
+        workRenderer.setSize(width, height, false);
         camera.aspect = ratio;
         applyCameraFraming(camera, cameraSettingsRef.current);
         applyCameraEffects(camera,0,cameraFxRef.current);
-        renderer.render(scene, camera);
+        workRenderer.render(scene, camera);
       } else if(mode==='frame'){
         if(typeof time==='number'){
           (window as any).__PARALLAX_EXPORT_TIME__=time;
@@ -323,19 +417,20 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
             const loopAngle=(time*(layer.loopSpeed??1)*360)%360;const loopRad=THREE.MathUtils.degToRad(loopAngle);mesh.rotation.set(layer.loopAxis==='vertical'?loopRad:0,layer.loopAxis==='horizontal'?loopRad:0,THREE.MathUtils.degToRad(layer.rotation+motionRotation)+(layer.loopAxis==='spin'?loopRad:0));mesh.visible=layer.visible&&(layer.lyricStart===undefined||(time>=layer.lyricStart&&time<layer.lyricStart+(layer.lyricDuration??3)));(mesh.material as THREE.MeshBasicMaterial).opacity=(layer.opacity/100)*((layer.loopOpacity??100)/100)*lyricAlpha(layer,time);
           });
         }
-        renderer.render(scene,camera);
+        workRenderer.render(scene,camera);
       } else if (mode === 'restore' && host.current) {
         (window as any).__PARALLAX_EXPORT_LOCK__=false;
         delete (window as any).__PARALLAX_EXPORT_TIME__;
         delete (window as any).__PARALLAX_EXPORT_CAMERA__;
         const w = Math.max(1, host.current.clientWidth);
         const h = Math.max(1, host.current.clientHeight);
-        renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
-        renderer.setSize(w, h);
+        workRenderer.setPixelRatio(1);
+        workRenderer.setSize(w, h, false);
+        previewRenderer.setSize(w, h);
         camera.aspect = w / h;
         applyCameraFraming(camera, cameraSettingsRef.current);
         applyCameraEffects(camera,0,cameraFxRef.current);
-        renderer.render(scene, camera);
+        previewRenderer.render(scene, camera);
       }
     };
 
@@ -353,7 +448,8 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         outputFrameRef.current.style.width=frameW+'px';
         outputFrameRef.current.style.height=frameH+'px';
       }
-      renderer.setSize(w, h);
+      previewRenderer.setSize(w, h);
+      workRenderer.setSize(w, h, false);
     };
     const observer = new ResizeObserver(resize); observer.observe(host.current); resize();
     let frameId = 0;
@@ -460,8 +556,16 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
           uniforms.uFxBlur.value=Math.max(layer.fx?.blur??0,dofBlur);
         });
       }
-      renderer.render(scene,camera);
+      if (sceneUsesCustomGLSL() && usingWebGPUPreview) fallbackPreviewToWebGL();
+      try { previewRenderer.render(scene,camera); }
+      catch (error) {
+        console.warn('Preview renderer failed; reverting to WebGL.', error);
+        if (usingWebGPUPreview) fallbackPreviewToWebGL();
+        else console.error('WebGL preview render failed:', error);
+      }
     };
+    maybeUpgradePreviewRef.current = maybeUpgradePreview;
+    void maybeUpgradePreview();
     render();
     return () => {
       cancelAnimationFrame(frameId); observer.disconnect();
@@ -476,8 +580,15 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         material.map?.dispose(); material.dispose();
       });
        meshes.current.clear(); frame.geometry.dispose(); (frame.material as THREE.Material).dispose();
-      guideGeo.dispose(); guideMaterial.dispose(); skyMesh.geometry.dispose(); skyMaterial.dispose(); skyTexture.dispose(); starGeometry.dispose(); starMaterial.dispose(); renderer.dispose();
-      if (host.current?.contains(renderer.domElement)) host.current.removeChild(renderer.domElement);
+      guideGeo.dispose(); guideMaterial.dispose(); skyMesh.geometry.dispose(); skyMaterial.dispose(); skyTexture.dispose(); starGeometry.dispose(); starMaterial.dispose();
+      rendererDisposed = true;
+      maybeUpgradePreviewRef.current = null;
+      previewRenderer.dispose();
+      workRenderer.dispose();
+      previewRendererRef.current = null;
+      workRendererRef.current = null;
+      delete (window as any).__PARALLAX_WORK_CANVAS__;
+      if (host.current?.contains(visibleCanvas)) host.current.removeChild(visibleCanvas);
     };
   }, [aspectRatio]);
 
@@ -607,7 +718,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
           texture.generateMipmaps = true;
           texture.minFilter = THREE.LinearMipmapLinearFilter;
           texture.magFilter = THREE.LinearFilter;
-          texture.anisotropy = rendererRef.current?.capabilities.getMaxAnisotropy() ?? 1;
+          texture.anisotropy = workRendererRef.current?.capabilities.getMaxAnisotropy() ?? 1;
           material.map = texture;
           material.needsUpdate = true;
           const image = texture.image as HTMLImageElement;
@@ -638,6 +749,10 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
       (mesh.material as THREE.MeshBasicMaterial).opacity = layer.opacity / 100;
     });
   }, [layers,aspectRatio]);
+ 
+  useEffect(() => {
+    void maybeUpgradePreviewRef.current?.();
+  }, [layers]);
 
   useEffect(()=>{meshes.current.forEach(mesh=>{const video=mesh.userData.videoElement as HTMLVideoElement|undefined;if(!video)return;if(playing){void video.play().catch(()=>{});}else{video.pause();if(Number.isFinite(video.duration)&&video.duration>0){const target=Math.min(playhead,video.duration);if(Math.abs(video.currentTime-target)>.08){try{video.currentTime=target;}catch{}}}}});},[playing,playhead]);
 
@@ -1099,7 +1214,7 @@ export default function App() {
     }
   };
   const renderHighQualityImage = async () => {
-    const sourceCanvas=document.querySelector('.viewport canvas') as HTMLCanvasElement|null;
+    const sourceCanvas=(window as any).__PARALLAX_WORK_CANVAS__ as HTMLCanvasElement|null;
     if(!sourceCanvas){alert('The scene preview is not ready yet.');return;}
     const ratio=ASPECT_RATIOS[aspectRatio]??(9/16);
     const scale=exportResolution==='4K'?2:exportResolution==='2K'?4/3:1;
@@ -1139,7 +1254,7 @@ export default function App() {
     }
   };
   const exportVideo = async () => {
-    const sourceCanvas = document.querySelector('.viewport canvas') as HTMLCanvasElement | null;
+    const sourceCanvas = (window as any).__PARALLAX_WORK_CANVAS__ as HTMLCanvasElement | null;
     if (!sourceCanvas) { alert('The preview is not ready yet.'); return; }
     if (keyframes.length < 2) { alert('Add at least two keyframes at different times before exporting a video.'); return; }
     if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
