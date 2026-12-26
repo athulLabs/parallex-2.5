@@ -1164,6 +1164,7 @@ export default function App() {
         personMaskCtx.putImageData(personMaskImage,0,0);
 
         const sliceWithRMBG=async():Promise<Layer[]>=>{
+          try {
           const depthValues=depthRawImage.data as ArrayLike<number>;
           const depthWidth=Number(depthRawImage.width),depthHeight=Number(depthRawImage.height);
           let min=Infinity,max=-Infinity;
@@ -1244,13 +1245,31 @@ export default function App() {
           const subjectBlob=await new Promise<Blob>((resolve,reject)=>subjectCanvas.toBlob(value=>value?resolve(value):reject(new Error('PNG encoding failed for foreground layer.')),'image/png'));
           const subjectZ=layerZ[5];
           created.push({id:uid(),name:'AI Depth 6 · Foreground',fileName:file.name+' · RMBG foreground',url:URL.createObjectURL(subjectBlob),...getLayerSpawnPosition(subjectZ),z:subjectZ,scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1});
+          console.log('[AI Split] sliceWithRMBG created:',created);
           return created;
+          } catch(error) {
+            console.error('[AI Split] sliceWithRMBG failed:',error);
+            throw error;
+          }
         };
 
-        const additions=await sliceWithRMBG();
+        // Await the complete six-layer generation before mutating editor state.
+        const additions:Layer[]=await sliceWithRMBG();
+        console.log('[AI Split] additions:',additions);
+        if(!Array.isArray(additions)||additions.length!==6) {
+          throw new Error('AI Split generated '+(additions?.length??0)+' layers; expected 6.');
+        }
+        for(const [index,layer] of additions.entries()) {
+          if(!layer.id||typeof layer.url!=='string'||!layer.url.startsWith('blob:')||typeof layer.z!=='number'||typeof layer.visible!=='boolean') {
+            throw new Error('Generated layer '+(index+1)+' is missing required Layer fields or a valid image URL.');
+          }
+        }
         recordHistory();
-        // This editor stores all six generated slices in its single layers collection.
-        setLayers(prev=>[...prev,...additions]);
+        setLayers(prev=>{
+          const next=[...prev,...additions];
+          console.log('[AI Split] setLayers:',{before:prev.length,added:additions.length,after:next.length});
+          return next;
+        });
         setSelectedId(additions[3]?.id??additions[0]?.id??null);
         setTab('properties');
         setAiSplitLoading('AI Split complete · 6 layers added.');
