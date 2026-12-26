@@ -1096,30 +1096,52 @@ export default function App() {
         env.remoteHost='https://huggingface.co/';
         env.useBrowserCache=true;
         env.backends.onnx.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.1/dist/';
-        const depthEstimator=await pipeline(
-          'depth-estimation',
-          'Xenova/depth-anything-small-hf',
-          {
-            quantized:true,
-            revision:'main',
-            progress_callback:(progress:any)=>{
-              const status=progress?.status??'Downloading model';
-              const loaded=Number(progress?.loaded),total=Number(progress?.total);
-              const percent=Number.isFinite(loaded)&&Number.isFinite(total)&&total>0
-                ?' '+Math.round(loaded/total*100)+'%'
-                :'';
-              setAiSplitLoading(status+percent);
-            }
-          }
-        );
-        setAiSplitLoading('Estimating image depth…');
+        const reportProgress=(progress:any)=>{
+          const status=progress?.status??'Downloading model';
+          const loaded=Number(progress?.loaded),total=Number(progress?.total);
+          const percent=Number.isFinite(loaded)&&Number.isFinite(total)&&total>0
+            ?' '+Math.round(loaded/total*100)+'%'
+            :'';
+          setAiSplitLoading(status+percent);
+        };
+        setAiSplitLoading('Loading depth and person-segmentation AI models…');
+        const [depthEstimator,personSegmenter]=await Promise.all([
+          pipeline('depth-estimation','Xenova/depth-anything-small-hf',{
+            quantized:true,revision:'main',progress_callback:reportProgress
+          }),
+          pipeline('image-segmentation','Xenova/segformer-b0-finetuned-ade-512-512',{
+            quantized:true,revision:'main',progress_callback:reportProgress
+          })
+        ]);
         sourceUrl=URL.createObjectURL(file);
         const image=new Image();
         image.src=sourceUrl;
         await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('Could not read the selected image.'));});
-        const result=await depthEstimator(sourceUrl);
+        setAiSplitLoading('Estimating depth and detecting people…');
+        const [result,segmentationResult]=await Promise.all([
+          depthEstimator(sourceUrl),
+          personSegmenter(sourceUrl)
+        ]);
         const depthRawImage=result?.depth;
-        if(!depthRawImage?.data||!depthRawImage.width||!depthRawImage.height)throw new Error('The model did not return a valid depth image.');
+        if(!depthRawImage?.data||!depthRawImage.width||!depthRawImage.height)throw new Error('The depth model did not return a valid depth image.');
+        const personSegments=Array.isArray(segmentationResult)?segmentationResult:[segmentationResult];
+        const personSegment=personSegments.find((segment:any)=>String(segment?.label??'').toLowerCase().trim()==='person'&&segment?.mask?.data&&segment?.mask?.width&&segment?.mask?.height);
+        if(!personSegment)throw new Error('Person segmentation did not return a person mask. Please retry with a clear image containing a visible person.');
+        const personMaskRaw=personSegment.mask;
+        const personMaskCanvas=document.createElement('canvas');
+        personMaskCanvas.width=personMaskRaw.width;personMaskCanvas.height=personMaskRaw.height;
+        const personMaskCtx=personMaskCanvas.getContext('2d',{willReadFrequently:true});
+        if(!personMaskCtx)throw new Error('Could not prepare the person mask.');
+        const personMaskImage=personMaskCtx.createImageData(personMaskCanvas.width,personMaskCanvas.height);
+        for(let i=0;i<personMaskRaw.data.length;i++){
+          const value=Number(personMaskRaw.data[i]);
+          const visible=personMaskRaw.data instanceof Float32Array||personMaskRaw.data instanceof Float64Array
+            ?value>0.5:value>127;
+          const p=i*4;
+          personMaskImage.data[p]=255;personMaskImage.data[p+1]=255;personMaskImage.data[p+2]=255;
+          personMaskImage.data[p+3]=visible?255:0;
+        }
+        personMaskCtx.putImageData(personMaskImage,0,0);
 
         const sliceDepthToLayers=async():Promise<Layer[]>=>{
           const depthValues=depthRawImage.data as ArrayLike<number>;
@@ -1157,8 +1179,22 @@ export default function App() {
           if(!alignedCtx)throw new Error('Could not align the depth map.');
           alignedCtx.drawImage(depthCanvas,0,0,alignedDepth.width,alignedDepth.height);
           const depthPixels=alignedCtx.getImageData(0,0,alignedDepth.width,alignedDepth.height).data;
+          const alignedPersonMask=document.createElement('canvas');
+          alignedPersonMask.width=sourceCanvas.width;alignedPersonMask.height=sourceCanvas.height;
+          const alignedPersonCtx=alignedPersonMask.getContext('2d',{willReadFrequently:true});
+          if(!alignedPersonCtx)throw new Error('Could not align the person mask.');
+          alignedPersonCtx.drawImage(personMaskCanvas,0,0,alignedPersonMask.width,alignedPersonMask.height);
+          const personPixels=alignedPersonCtx.getImageData(0,0,alignedPersonMask.width,alignedPersonMask.height).data;
           const thresholds=[0,60,110,160,200,235,255];
           const layerZ=[-6,-3.5,-1.5,0,2,4];
+          // Keep every detected person pixel together in the depth band containing
+          // the person's median depth. This prevents dark clothing/shadows from
+          // becoming transparent holes when the depth model misclassifies them.
+          const personDepths:number[]=[];
+          for(let p=0;p<personPixels.length;p+=4)if(personPixels[p+3]>127)personDepths.push(depthPixels[p]);
+          personDepths.sort((a,b)=>a-b);
+          const personMedian=personDepths.length?personDepths[Math.floor(personDepths.length/2)]:-1;
+          const personLayerIndex=personMedian<0?-1:Math.min(5,thresholds.findIndex((edge,index)=>index>0&&personMedian<edge)===-1?5:thresholds.findIndex((edge,index)=>index>0&&personMedian<edge)-1);
           const created:Layer[]=[];
           for(let i=0;i<6;i++){
             setAiSplitLoading('Slicing depth layer '+(i+1)+' of 6…');
@@ -1170,7 +1206,10 @@ export default function App() {
             const output=ctx.createImageData(canvas.width,canvas.height);
             for(let p=0;p<sourcePixels.length;p+=4){
               const depth=depthPixels[p];
-              const matches=depth>=lower&&(i===5?depth<=upper:depth<upper);
+              const isPerson=personPixels[p+3]>127;
+              const matches=isPerson
+                ?i===personLayerIndex
+                :depth>=lower&&(i===5?depth<=upper:depth<upper);
               output.data[p]=sourcePixels[p];
               output.data[p+1]=sourcePixels[p+1];
               output.data[p+2]=sourcePixels[p+2];
