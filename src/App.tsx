@@ -1110,12 +1110,12 @@ export default function App() {
             :'';
           setAiSplitLoading(status+percent);
         };
-        setAiSplitLoading('Loading depth and person-segmentation AI models…');
-        const [depthEstimator,personSegmenter]=await Promise.all([
+        setAiSplitLoading('Loading depth and background-removal AI models…');
+        const [depthEstimator,bgRemover]=await Promise.all([
           pipeline('depth-estimation','Xenova/depth-anything-small-hf',{
             quantized:true,revision:'main',progress_callback:reportProgress
           }),
-          pipeline('image-segmentation','Xenova/segformer-b0-finetuned-ade-512-512',{
+          pipeline('image-segmentation','briaai/RMBG-1.4',{
             quantized:true,revision:'main',progress_callback:reportProgress
           })
         ]);
@@ -1123,33 +1123,34 @@ export default function App() {
         const image=new Image();
         image.src=sourceUrl;
         await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('Could not read the selected image.'));});
-        setAiSplitLoading('Estimating depth and detecting people…');
-        const [result,segmentationResult]=await Promise.all([
+        setAiSplitLoading('Estimating depth and removing the background…');
+        const [result,personSegments]=await Promise.all([
           depthEstimator(sourceUrl),
-          personSegmenter(sourceUrl)
+          bgRemover(sourceUrl)
         ]);
         const depthRawImage=result?.depth;
         if(!depthRawImage?.data||!depthRawImage.width||!depthRawImage.height)throw new Error('The depth model did not return a valid depth image.');
-        const personSegments=Array.isArray(segmentationResult)?segmentationResult:[segmentationResult];
-        const personSegment=personSegments.find((segment:any)=>String(segment?.label??'').toLowerCase().trim()==='person'&&segment?.mask?.data&&segment?.mask?.width&&segment?.mask?.height);
-        if(!personSegment)throw new Error('Person segmentation did not return a person mask. Please retry with a clear image containing a visible person.');
-        const personMaskRaw=personSegment.mask;
+        const personSegment=(Array.isArray(personSegments)?personSegments:[personSegments])[0];
+        const personMaskRaw=personSegment?.mask;
+        if(!personMaskRaw?.data||!personMaskRaw.width||!personMaskRaw.height)throw new Error('RMBG-1.4 did not return a valid foreground alpha mask. Please retry.');
+
+        // RMBG-1.4 returns a grayscale 0–255 foreground mask. Preserve its
+        // alpha values (including soft hair/edge pixels) instead of thresholding.
         const personMaskCanvas=document.createElement('canvas');
         personMaskCanvas.width=personMaskRaw.width;personMaskCanvas.height=personMaskRaw.height;
         const personMaskCtx=personMaskCanvas.getContext('2d',{willReadFrequently:true});
-        if(!personMaskCtx)throw new Error('Could not prepare the person mask.');
+        if(!personMaskCtx)throw new Error('Could not prepare the RMBG foreground mask.');
         const personMaskImage=personMaskCtx.createImageData(personMaskCanvas.width,personMaskCanvas.height);
-        for(let i=0;i<personMaskRaw.data.length;i++){
-          const value=Number(personMaskRaw.data[i]);
-          const visible=personMaskRaw.data instanceof Float32Array||personMaskRaw.data instanceof Float64Array
-            ?value>0.5:value>127;
+        for(let i=0;i<personMaskRaw.width*personMaskRaw.height;i++){
+          const rawValue=Number(personMaskRaw.data[i]);
+          const alpha=Math.max(0,Math.min(255,Math.round(rawValue<=1?rawValue*255:rawValue)));
           const p=i*4;
           personMaskImage.data[p]=255;personMaskImage.data[p+1]=255;personMaskImage.data[p+2]=255;
-          personMaskImage.data[p+3]=visible?255:0;
+          personMaskImage.data[p+3]=alpha;
         }
         personMaskCtx.putImageData(personMaskImage,0,0);
 
-        const sliceDepthToLayers=async():Promise<Layer[]>=>{
+        const sliceWithRMBG=async():Promise<Layer[]>=>{
           const depthValues=depthRawImage.data as ArrayLike<number>;
           const depthWidth=Number(depthRawImage.width),depthHeight=Number(depthRawImage.height);
           let min=Infinity,max=-Infinity;
@@ -1166,10 +1167,7 @@ export default function App() {
           for(let i=0;i<depthValues.length;i++){
             const normalized=Math.max(0,Math.min(255,Math.round((Number(depthValues[i])-min)/(max-min)*255)));
             const p=i*4;
-            depthImage.data[p]=normalized;
-            depthImage.data[p+1]=normalized;
-            depthImage.data[p+2]=normalized;
-            depthImage.data[p+3]=255;
+            depthImage.data[p]=normalized;depthImage.data[p+1]=normalized;depthImage.data[p+2]=normalized;depthImage.data[p+3]=255;
           }
           depthCtx.putImageData(depthImage,0,0);
 
@@ -1188,80 +1186,55 @@ export default function App() {
           const alignedPersonMask=document.createElement('canvas');
           alignedPersonMask.width=sourceCanvas.width;alignedPersonMask.height=sourceCanvas.height;
           const alignedPersonCtx=alignedPersonMask.getContext('2d',{willReadFrequently:true});
-          if(!alignedPersonCtx)throw new Error('Could not align the person mask.');
+          if(!alignedPersonCtx)throw new Error('Could not align the RMBG mask.');
           alignedPersonCtx.drawImage(personMaskCanvas,0,0,alignedPersonMask.width,alignedPersonMask.height);
-          const personPixels=alignedPersonCtx.getImageData(0,0,alignedPersonMask.width,alignedPersonMask.height).data;
-          const thresholds=[0,60,110,160,200,235,255];
+          const personAlpha=alignedPersonCtx.getImageData(0,0,alignedPersonMask.width,alignedPersonMask.height).data;
+          const thresholds=[0,55,110,165,220,255];
           const layerZ=[-6,-3.5,-1.5,0,2,4];
-          // Keep every detected person pixel together in the depth band containing
-          // the person's median depth. This prevents dark clothing/shadows from
-          // becoming transparent holes when the depth model misclassifies them.
-          const personDepths:number[]=[];
-          for(let p=0;p<personPixels.length;p+=4)if(personPixels[p+3]>127)personDepths.push(depthPixels[p]);
-          personDepths.sort((a,b)=>a-b);
-          const personMedian=personDepths.length?personDepths[Math.floor(personDepths.length/2)]:-1;
-          const personLayerIndex=personMedian<0?-1:Math.min(5,thresholds.findIndex((edge,index)=>index>0&&personMedian<edge)===-1?5:thresholds.findIndex((edge,index)=>index>0&&personMedian<edge)-1);
           const created:Layer[]=[];
-          for(let i=0;i<6;i++){
-            setAiSplitLoading('Slicing depth layer '+(i+1)+' of 6…');
+
+          // Layers 1–5 contain background only. Any pixel with foreground
+          // confidence >= 10 is excluded, removing the person from every depth slice.
+          for(let i=0;i<5;i++){
+            setAiSplitLoading('Slicing background layer '+(i+1)+' of 6…');
             const lower=thresholds[i],upper=thresholds[i+1];
             const canvas=document.createElement('canvas');
             canvas.width=sourceCanvas.width;canvas.height=sourceCanvas.height;
             const ctx=canvas.getContext('2d',{willReadFrequently:true});
-            if(!ctx)throw new Error('Could not create layer '+(i+1)+'.');
+            if(!ctx)throw new Error('Could not create background layer '+(i+1)+'.');
             const output=ctx.createImageData(canvas.width,canvas.height);
             for(let p=0;p<sourcePixels.length;p+=4){
               const depth=depthPixels[p];
-              const isPerson=personPixels[p+3]>127;
-              const matches=isPerson
-                ?i===personLayerIndex
-                :depth>=lower&&(i===5?depth<=upper:depth<upper);
-              output.data[p]=sourcePixels[p];
-              output.data[p+1]=sourcePixels[p+1];
-              output.data[p+2]=sourcePixels[p+2];
+              const isBackground=personAlpha[p+3]<10;
+              const matches=isBackground&&depth>=lower&&(i===4?depth<=upper:depth<upper);
+              output.data[p]=sourcePixels[p];output.data[p+1]=sourcePixels[p+1];output.data[p+2]=sourcePixels[p+2];
               output.data[p+3]=matches?sourcePixels[p+3]:0;
             }
             ctx.putImageData(output,0,0);
-
-            // Fill tiny transparent holes enclosed by opaque pixels (8-neighbour close pass).
-            const closed=ctx.getImageData(0,0,canvas.width,canvas.height);
-            const alpha=closed.data;
-            const width=canvas.width,height=canvas.height;
-            const fillPixels:number[]=[];
-            for(let y=1;y<height-1;y++){
-              for(let x=1;x<width-1;x++){
-                const p=(y*width+x)*4;
-                if(alpha[p+3]!==0)continue;
-                let opaqueNeighbours=0;
-                for(let oy=-1;oy<=1;oy++){
-                  for(let ox=-1;ox<=1;ox++){
-                    if(ox===0&&oy===0)continue;
-                    if(alpha[((y+oy)*width+(x+ox))*4+3]>0)opaqueNeighbours++;
-                  }
-                }
-                if(opaqueNeighbours>=5)fillPixels.push(p);
-              }
-            }
-            for(const p of fillPixels){
-              alpha[p]=sourcePixels[p];
-              alpha[p+1]=sourcePixels[p+1];
-              alpha[p+2]=sourcePixels[p+2];
-              alpha[p+3]=sourcePixels[p+3];
-            }
-            ctx.putImageData(closed,0,0);
-            const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('PNG encoding failed for layer '+(i+1)+'.')),'image/png'));
+            const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('PNG encoding failed for background layer '+(i+1)+'.')),'image/png'));
             const z=layerZ[i];
-            created.push({
-              id:uid(),name:'AI Depth '+(i+1),fileName:file.name+' · depth '+(i+1),
-              url:URL.createObjectURL(blob),...getLayerSpawnPosition(z),z,
-              scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,
-              motionX:0,motionY:0,motionRotation:0,motionSpeed:1
-            });
+            created.push({id:uid(),name:'AI Depth '+(i+1),fileName:file.name+' · background '+(i+1),url:URL.createObjectURL(blob),...getLayerSpawnPosition(z),z,scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1});
           }
+
+          // Layer 6 is the original foreground with RMBG's soft alpha applied directly.
+          setAiSplitLoading('Creating foreground cutout · layer 6 of 6…');
+          const subjectCanvas=document.createElement('canvas');
+          subjectCanvas.width=sourceCanvas.width;subjectCanvas.height=sourceCanvas.height;
+          const subjectCtx=subjectCanvas.getContext('2d',{willReadFrequently:true});
+          if(!subjectCtx)throw new Error('Could not create the foreground cutout.');
+          const subjectImage=subjectCtx.createImageData(subjectCanvas.width,subjectCanvas.height);
+          for(let p=0;p<sourcePixels.length;p+=4){
+            subjectImage.data[p]=sourcePixels[p];subjectImage.data[p+1]=sourcePixels[p+1];subjectImage.data[p+2]=sourcePixels[p+2];
+            subjectImage.data[p+3]=Math.round(sourcePixels[p+3]*personAlpha[p+3]/255);
+          }
+          subjectCtx.putImageData(subjectImage,0,0);
+          const subjectBlob=await new Promise<Blob>((resolve,reject)=>subjectCanvas.toBlob(value=>value?resolve(value):reject(new Error('PNG encoding failed for foreground layer.')),'image/png'));
+          const subjectZ=layerZ[5];
+          created.push({id:uid(),name:'AI Depth 6 · Foreground',fileName:file.name+' · RMBG foreground',url:URL.createObjectURL(subjectBlob),...getLayerSpawnPosition(subjectZ),z:subjectZ,scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1});
           return created;
         };
 
-        const additions=await sliceDepthToLayers();
+        const additions=await sliceWithRMBG();
         recordHistory();
         // This editor stores all six generated slices in its single layers collection.
         setLayers(prev=>[...prev,...additions]);
