@@ -1087,9 +1087,21 @@ export default function App() {
     updateLayer(selected.id,{...patch,url});
   };
   const runAISplit = async () => {
+    // Android Chrome may ignore click/change on a detached file input.
+    // Mount it briefly so the native picker reliably returns the chosen file.
+    setAiSplitLoading('Choose an image…');
     const input=document.createElement('input');
-    input.type='file'; input.accept='image/*';
+    input.type='file';
+    input.accept='image/*';
+    input.setAttribute('aria-label','Choose image for AI Split');
+    input.style.position='fixed';
+    input.style.left='-10000px';
+    input.style.top='0';
+    document.body.appendChild(input);
+    const cleanupPicker=()=>{if(input.parentNode)input.parentNode.removeChild(input);};
+    input.addEventListener('cancel',cleanupPicker,{once:true});
     input.onchange=async()=>{
+      cleanupPicker();
       const file=input.files?.[0];
       if(!file)return;
       if(!file.type.startsWith('image/')){setAiSplitLoading('Please choose an image.');return;}
