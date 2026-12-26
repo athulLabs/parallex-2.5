@@ -1116,32 +1116,53 @@ export default function App() {
         env.remoteHost='https://huggingface.co/';
         env.useBrowserCache=true;
         env.backends.onnx.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.1/dist/';
-        const reportProgress=(progress:any)=>{
-          const status=progress?.status??'Downloading model';
+        const reportProgress=(modelName:string)=>(progress:any)=>{
+          const rawStatus=String(progress?.status??'downloading');
           const loaded=Number(progress?.loaded),total=Number(progress?.total);
           const percent=Number.isFinite(loaded)&&Number.isFinite(total)&&total>0
             ?' '+Math.round(loaded/total*100)+'%'
             :'';
-          setAiSplitLoading(status+percent);
+          // Transformers.js emits "ready" as a model-file progress event.
+          // It does NOT mean AI Split has finished or layers were created.
+          if(rawStatus==='ready'){
+            console.log('[AI Split] '+modelName+' model file ready');
+            setAiSplitLoading('Model ready: '+modelName+' · preparing AI…');
+            return;
+          }
+          console.log('[AI Split] '+modelName+' progress:',rawStatus,loaded,total);
+          setAiSplitLoading(modelName+' · '+rawStatus+percent);
         };
-        setAiSplitLoading('Loading depth and background-removal AI models…');
-        const [depthEstimator,bgRemover]=await Promise.all([
-          pipeline('depth-estimation','Xenova/depth-anything-small-hf',{
-            quantized:true,revision:'main',progress_callback:reportProgress
-          }),
-          pipeline('image-segmentation','briaai/RMBG-1.4',{
-            quantized:true,revision:'main',progress_callback:reportProgress
-          })
-        ]);
+        setAiSplitLoading('Loading depth model…');
+        console.log('[AI Split] starting depth model load');
+        const depthPromise=pipeline('depth-estimation','Xenova/depth-anything-small-hf',{
+          quantized:true,revision:'main',progress_callback:reportProgress('Depth')
+        }).then(model=>{
+          console.log('[AI Split] depth model loaded');
+          setAiSplitLoading('Depth model loaded · loading background-removal model…');
+          return model;
+        });
+        console.log('[AI Split] starting RMBG model load');
+        const bgPromise=pipeline('image-segmentation','briaai/RMBG-1.4',{
+          quantized:true,revision:'main',progress_callback:reportProgress('RMBG')
+        }).then(model=>{
+          console.log('[AI Split] RMBG model loaded');
+          setAiSplitLoading('Both AI models loaded · preparing image…');
+          return model;
+        });
+        const [depthEstimator,bgRemover]=await Promise.all([depthPromise,bgPromise]);
+        console.log('[AI Split] both model pipelines resolved');
         sourceUrl=URL.createObjectURL(file);
         const image=new Image();
         image.src=sourceUrl;
         await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('Could not read the selected image.'));});
         setAiSplitLoading('Estimating depth and removing the background…');
+        setAiSplitLoading('Running depth estimation and RMBG segmentation…');
+        console.log('[AI Split] starting image inference');
         const [result,personSegments]=await Promise.all([
-          depthEstimator(sourceUrl),
-          bgRemover(sourceUrl)
+          depthEstimator(sourceUrl).then(value=>{console.log('[AI Split] depth inference complete');return value;}),
+          bgRemover(sourceUrl).then(value=>{console.log('[AI Split] RMBG inference complete');return value;})
         ]);
+        console.log('[AI Split] both inference pipelines resolved');
         const depthRawImage=result?.depth;
         if(!depthRawImage?.data||!depthRawImage.width||!depthRawImage.height)throw new Error('The depth model did not return a valid depth image.');
         const personSegment=(Array.isArray(personSegments)?personSegments:[personSegments])[0];
