@@ -1101,6 +1101,7 @@ export default function App() {
     const cleanupPicker=()=>{if(input.parentNode)input.parentNode.removeChild(input);};
     input.addEventListener('cancel',cleanupPicker,{once:true});
     input.onchange=async()=>{
+      console.log('2. File selected');
       cleanupPicker();
       const file=input.files?.[0];
       if(!file)return;
@@ -1145,6 +1146,7 @@ export default function App() {
         if(!depthRawImage?.data||!depthRawImage.width||!depthRawImage.height)throw new Error('The depth model did not return a valid depth image.');
         const personSegment=(Array.isArray(personSegments)?personSegments:[personSegments])[0];
         const personMaskRaw=personSegment?.mask;
+        if(!depthRawImage||!personMaskRaw)throw new Error('Model returned null');
         if(!personMaskRaw?.data||!personMaskRaw.width||!personMaskRaw.height)throw new Error('RMBG-1.4 did not return a valid foreground alpha mask. Please retry.');
 
         // RMBG-1.4 returns a grayscale 0–255 foreground mask. Preserve its
@@ -1165,6 +1167,9 @@ export default function App() {
 
         const sliceWithRMBG=async():Promise<Layer[]>=>{
           try {
+          if(!depthRawImage||!personMaskRaw)throw new Error('Model returned null');
+          console.log('slice start, depth:',depthRawImage.width,depthRawImage.height);
+          console.log('mask:',personMaskRaw?.width,personMaskRaw?.height);
           const depthValues=depthRawImage.data as ArrayLike<number>;
           const depthWidth=Number(depthRawImage.width),depthHeight=Number(depthRawImage.height);
           let min=Infinity,max=-Infinity;
@@ -1245,15 +1250,19 @@ export default function App() {
           const subjectBlob=await new Promise<Blob>((resolve,reject)=>subjectCanvas.toBlob(value=>value?resolve(value):reject(new Error('PNG encoding failed for foreground layer.')),'image/png'));
           const subjectZ=layerZ[5];
           created.push({id:uid(),name:'AI Depth 6 · Foreground',fileName:file.name+' · RMBG foreground',url:URL.createObjectURL(subjectBlob),...getLayerSpawnPosition(subjectZ),z:subjectZ,scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1});
+          console.log('additions built:',created.length,created);
+          if(created.length===0)throw new Error('additions empty');
           console.log('[AI Split] sliceWithRMBG created:',created);
           return created;
           } catch(error) {
-            console.error('[AI Split] sliceWithRMBG failed:',error);
+            console.error('sliceWithRMBG CRASHED:',error);
+            setAiSplitLoading('Split failed: '+(error instanceof Error?error.message:String(error)));
             throw error;
           }
         };
 
         // Await the complete six-layer generation before mutating editor state.
+        console.log('3. Before sliceWithRMBG');
         const additions:Layer[]=await sliceWithRMBG();
         console.log('[AI Split] additions:',additions);
         if(!Array.isArray(additions)||additions.length!==6) {
@@ -1270,6 +1279,7 @@ export default function App() {
           console.log('[AI Split] setLayers:',{before:prev.length,added:additions.length,after:next.length});
           return next;
         });
+        console.log('4. After setLayers called');
         setSelectedId(additions[3]?.id??additions[0]?.id??null);
         setTab('properties');
         setAiSplitLoading('AI Split complete · 6 layers added.');
@@ -1280,6 +1290,7 @@ export default function App() {
         if(sourceUrl)URL.revokeObjectURL(sourceUrl);
       }
     };
+    console.log('1. AI Split clicked');
     input.click();
   };
   const importFiles = (files: FileList | null) => {
