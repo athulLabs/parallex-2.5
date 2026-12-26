@@ -896,6 +896,7 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
 export default function App() {
   const [layers, setLayers] = useState<Layer[]>([]);
   const [aiSplitLoading,setAiSplitLoading]=useState('');
+  const [aiSplitBusy,setAiSplitBusy]=useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [motionClipboard,setMotionClipboard] = useState<{sourceId:string;sourceName:string;points:{time:number;transform:Transform}[]}|null>(null);
   const [motionStatus,setMotionStatus] = useState('');
@@ -1714,7 +1715,7 @@ export default function App() {
           <div className="panel-heading"><div><span className="eyebrow">SELECTED LAYER ONLY</span><strong>FX Studio</strong></div><span className="fx-active-badge">{selected?selected.name:'NO LAYER'}</span></div>
           <div className="fx-subtabs"><button className={fxSubTab==='effects'?'active':''} onClick={()=>setFxSubTab('effects')}>Effects</button><button className={fxSubTab==='filters'?'active':''} onClick={()=>setFxSubTab('filters')}>Filters</button><button className={fxSubTab==='motion'?'active':''} onClick={()=>setFxSubTab('motion')}>Motion</button></div>
            <div className="camera-control-card">
-             <button type="button" className="wide-secondary" onClick={()=>void runAISplit()} disabled={!!aiSplitLoading}>✨ AI Split · 1 → 6 Layers</button>
+             <button type="button" className="wide-secondary" onClick={()=>{setAiSplitLoading('');void runAISplit();}} disabled={aiSplitBusy}>✨ AI Split · 1 → 6 Layers</button>
              {aiSplitLoading&&<small className="fx-note" role="status">{aiSplitLoading}</small>}
            </div>
            <div className="camera-control-card"><label className="environment-check"><input type="checkbox" checked={depthOfField} onChange={e=>setDepthOfField(e.target.checked)}/> <b>Depth of Field</b></label><label className="environment-check"><input type="checkbox" checked={dofAutoFocus} onChange={e=>setDofAutoFocus(e.target.checked)} disabled={!depthOfField}/> Auto-focus main subject</label><label className="fx-slider"><span>Focus distance</span><b>{dofAutoFocus?'AUTO':dofFocusDistance.toFixed(1)}</b><input type="range" min="1" max="60" step="0.1" value={dofFocusDistance} onChange={e=>setDofFocusDistance(+e.target.value)} disabled={!depthOfField||dofAutoFocus}/></label><label className="fx-slider"><span>Aperture · blur strength</span><b>{dofAperture.toFixed(4)}</b><input type="range" min="0.0001" max="0.0030" step="0.0001" value={dofAperture} onChange={e=>setDofAperture(+e.target.value)} disabled={!depthOfField}/></label><small className="fx-note">Auto-focus follows the selected layer, then Main or Mid. Live preview only.</small></div>
