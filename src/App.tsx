@@ -222,8 +222,12 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     const camera = new THREE.PerspectiveCamera(20.4, 1, 0.1, 100);
     camera.position.set(0, 0, 20);
     camera.lookAt(0, 0, 0);
+    // Mobile browsers can lose the entire WebGL context when aspect-ratio changes
+    // recreate both renderers. Keep GPU memory and context pressure low on phones.
+    const isMobileViewport = window.matchMedia('(max-width: 768px)').matches ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     const workCanvas = document.createElement('canvas');
-    const workRenderer = new THREE.WebGLRenderer({ canvas: workCanvas, antialias: true, preserveDrawingBuffer: true, alpha: true });
+    const workRenderer = new THREE.WebGLRenderer({ canvas: workCanvas, antialias: !isMobileViewport, preserveDrawingBuffer: true, alpha: true, powerPreference: isMobileViewport ? 'low-power' : 'high-performance' });
     workRenderer.setPixelRatio(1);
     workRenderer.outputColorSpace = THREE.SRGBColorSpace;
     workRenderer.toneMapping = THREE.NoToneMapping;
@@ -234,8 +238,8 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
     visibleCanvas.className = 'parallax-preview-canvas';
     host.current.appendChild(visibleCanvas);
     const createWebGLPreview = (canvas: HTMLCanvasElement) => {
-      const instance = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-      instance.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
+      const instance = new THREE.WebGLRenderer({ canvas, antialias: !isMobileViewport, alpha: true, powerPreference: isMobileViewport ? 'low-power' : 'high-performance' });
+      instance.setPixelRatio(isMobileViewport ? 1.25 : Math.min(Math.max(window.devicePixelRatio || 1, 2), 3));
       instance.outputColorSpace = THREE.SRGBColorSpace;
       instance.toneMapping = THREE.NoToneMapping;
       instance.setClearColor(0x0e1018, 1);
@@ -287,7 +291,9 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
         logRendererState();
         return;
       }
-      if (usingWebGPUPreview || !(navigator as any).gpu) {
+      // Avoid WebGPU renderer swaps on phones: a swap during resize can trigger
+      // Android browser GPU-context loss and blank the full React page.
+      if (usingWebGPUPreview || !(navigator as any).gpu || isMobileViewport) {
         logRendererState();
         return;
       }
