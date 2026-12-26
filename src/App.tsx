@@ -1132,7 +1132,7 @@ export default function App() {
           if(!Number.isFinite(min)||!Number.isFinite(max)||max-min<1e-8)throw new Error('The depth map has no usable depth range.');
           const depthCanvas=document.createElement('canvas');
           depthCanvas.width=depthWidth;depthCanvas.height=depthHeight;
-          const depthCtx=depthCanvas.getContext('2d');
+          const depthCtx=depthCanvas.getContext('2d',{willReadFrequently:true});
           if(!depthCtx)throw new Error('Could not create the depth-map canvas.');
           const depthImage=depthCtx.createImageData(depthWidth,depthHeight);
           for(let i=0;i<depthValues.length;i++){
@@ -1147,24 +1147,25 @@ export default function App() {
 
           const sourceCanvas=document.createElement('canvas');
           sourceCanvas.width=image.naturalWidth;sourceCanvas.height=image.naturalHeight;
-          const sourceCtx=sourceCanvas.getContext('2d');
+          const sourceCtx=sourceCanvas.getContext('2d',{willReadFrequently:true});
           if(!sourceCtx)throw new Error('Could not prepare the source image.');
           sourceCtx.drawImage(image,0,0);
           const sourcePixels=sourceCtx.getImageData(0,0,sourceCanvas.width,sourceCanvas.height).data;
           const alignedDepth=document.createElement('canvas');
           alignedDepth.width=sourceCanvas.width;alignedDepth.height=sourceCanvas.height;
-          const alignedCtx=alignedDepth.getContext('2d');
+          const alignedCtx=alignedDepth.getContext('2d',{willReadFrequently:true});
           if(!alignedCtx)throw new Error('Could not align the depth map.');
           alignedCtx.drawImage(depthCanvas,0,0,alignedDepth.width,alignedDepth.height);
           const depthPixels=alignedCtx.getImageData(0,0,alignedDepth.width,alignedDepth.height).data;
+          const thresholds=[0,60,110,160,200,235,255];
           const layerZ=[-6,-3.5,-1.5,0,2,4];
           const created:Layer[]=[];
           for(let i=0;i<6;i++){
             setAiSplitLoading('Slicing depth layer '+(i+1)+' of 6…');
-            const lower=i*255/6,upper=(i+1)*255/6;
+            const lower=thresholds[i],upper=thresholds[i+1];
             const canvas=document.createElement('canvas');
             canvas.width=sourceCanvas.width;canvas.height=sourceCanvas.height;
-            const ctx=canvas.getContext('2d');
+            const ctx=canvas.getContext('2d',{willReadFrequently:true});
             if(!ctx)throw new Error('Could not create layer '+(i+1)+'.');
             const output=ctx.createImageData(canvas.width,canvas.height);
             for(let p=0;p<sourcePixels.length;p+=4){
@@ -1176,6 +1177,33 @@ export default function App() {
               output.data[p+3]=matches?sourcePixels[p+3]:0;
             }
             ctx.putImageData(output,0,0);
+
+            // Fill tiny transparent holes enclosed by opaque pixels (8-neighbour close pass).
+            const closed=ctx.getImageData(0,0,canvas.width,canvas.height);
+            const alpha=closed.data;
+            const width=canvas.width,height=canvas.height;
+            const fillPixels:number[]=[];
+            for(let y=1;y<height-1;y++){
+              for(let x=1;x<width-1;x++){
+                const p=(y*width+x)*4;
+                if(alpha[p+3]!==0)continue;
+                let opaqueNeighbours=0;
+                for(let oy=-1;oy<=1;oy++){
+                  for(let ox=-1;ox<=1;ox++){
+                    if(ox===0&&oy===0)continue;
+                    if(alpha[((y+oy)*width+(x+ox))*4+3]>0)opaqueNeighbours++;
+                  }
+                }
+                if(opaqueNeighbours>=5)fillPixels.push(p);
+              }
+            }
+            for(const p of fillPixels){
+              alpha[p]=sourcePixels[p];
+              alpha[p+1]=sourcePixels[p+1];
+              alpha[p+2]=sourcePixels[p+2];
+              alpha[p+3]=sourcePixels[p+3];
+            }
+            ctx.putImageData(closed,0,0);
             const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('PNG encoding failed for layer '+(i+1)+'.')),'image/png'));
             const z=layerZ[i];
             created.push({
