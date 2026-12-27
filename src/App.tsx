@@ -758,9 +758,14 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
             return;
           }
           texture.colorSpace = THREE.SRGBColorSpace;
-          texture.generateMipmaps = true;
-          texture.minFilter = THREE.LinearMipmapLinearFilter;
+          texture.generateMipmaps = false;
+          texture.minFilter = THREE.LinearFilter;
           texture.magFilter = THREE.LinearFilter;
+          const maxTextureSize=workRendererRef.current?.capabilities.maxTextureSize??0;
+          const textureImage=texture.image as HTMLImageElement;
+          if(maxTextureSize&&Math.max(textureImage.naturalWidth||textureImage.width,textureImage.naturalHeight||textureImage.height)>maxTextureSize){
+            console.warn('Uploaded image exceeds GPU maxTextureSize; source file remains unchanged.',{width:textureImage.naturalWidth||textureImage.width,height:textureImage.naturalHeight||textureImage.height,maxTextureSize});
+          }
           texture.anisotropy = workRendererRef.current?.capabilities.getMaxAnisotropy() ?? 1;
           material.map = texture;
           material.needsUpdate = true;
@@ -1335,33 +1340,54 @@ export default function App() {
     };
     input.click();
   };
-  const importFiles = (files: FileList | null) => {
-    if(files?.length)recordHistory();
-    if (!files) return;
-    const additions: Layer[] = Array.from(files).filter(file => file.type.startsWith('image/') || file.type.startsWith('video/')).map(file => ({
-      id: uid(), name: (() => { const base=file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g,' ').trim(); return /^file[_\s-]*[a-f0-9]{12,}$/i.test(base) ? 'Image ' + (layers.length + 1) : (base || 'Image ' + (layers.length + 1)); })(), fileName: file.name,
-      url: URL.createObjectURL(file), isVideo:file.type.startsWith('video/'), ...getLayerSpawnPosition(layers.length * 0.02), z: layers.length * 0.02,
-      scale: 1, rotation: 0, visible: true, locked: false, opacity: 100, width: 0, height: 0,
-      motionX: 0, motionY: 0, motionRotation: 0, motionSpeed: 1
-    }));
-    setLayers(prev => [...prev, ...additions]);
-    if (additions[0]) { setSelectedId(additions[0].id); setTab('properties'); }
+  const readSourceDimensions = (file:File):Promise<{width:number;height:number}> => new Promise(resolve=>{
+    if(file.type.startsWith('video/')){resolve({width:0,height:0});return;}
+    const image=new Image(),url=URL.createObjectURL(file);
+    image.onload=()=>{const width=image.naturalWidth,height=image.naturalHeight;URL.revokeObjectURL(url);resolve({width,height});};
+    image.onerror=()=>{URL.revokeObjectURL(url);resolve({width:0,height:0});};
+    image.src=url;
+  });
+  const warnTextureLimit = (width:number,height:number) => {
+    const max=workRendererRef.current?.capabilities.maxTextureSize??0;
+    if(max&&Math.max(width,height)>max)alert('This image is '+width+' × '+height+' px, but this device GPU supports textures up to '+max+' px. The original file is preserved, but the live 3D preview may not display it at full resolution.');
+    else if(max&&Math.max(width,height)>=4096&&max<4096)alert('Your GPU texture limit is '+max+' px. The original image is preserved; preview may be downscaled by the GPU.');
   };
-  const uploadToSlot = (slot:number, file:File) => {
-    if(!file.type.startsWith('image/') && !file.type.startsWith('video/')) return;
+  const importFiles = async (files: FileList | null) => {
+    if (!files) return;
+    const valid=Array.from(files).filter(file=>file.type.startsWith('image/')||file.type.startsWith('video/'));
+    if(!valid.length)return;
+    recordHistory();
+    const additions:Layer[]=[];
+    for(const file of valid){
+      const {width,height}=await readSourceDimensions(file);
+      console.log('Uploaded layer size:',width,height);
+      if(width&&height)warnTextureLimit(width,height);
+      const z=layers.length*0.02+additions.length*0.02;
+      additions.push({
+        id:uid(),name:(()=>{const base=file.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim();return /^file[_\s-]*[a-f0-9]{12,}$/i.test(base)?'Image '+(layers.length+additions.length+1):(base||'Image '+(layers.length+additions.length+1));})(),
+        fileName:file.name,url:URL.createObjectURL(file),isVideo:file.type.startsWith('video/'),
+        ...getLayerSpawnPosition(z),z,scale:1,rotation:0,visible:true,locked:false,opacity:100,width,height,
+        motionX:0,motionY:0,motionRotation:0,motionSpeed:1
+      });
+    }
+    setLayers(prev=>[...prev,...additions]);
+    if(additions[0]){setSelectedId(additions[0].id);setTab('properties');}
+  };
+  const uploadToSlot = async (slot:number,file:File) => {
+    if(!file.type.startsWith('image/')&&!file.type.startsWith('video/'))return;
+    const {width,height}=await readSourceDimensions(file);
+    console.log('Uploaded layer size:',width,height);
+    if(width&&height)warnTextureLimit(width,height);
     recordHistory();
     const slotDepth=[-6,-3.5,-1.5,0,2,4][slot-1];
-    const old=layers.find(layer=>layer.slot===slot);
-    const base=file.name.replace(/\\.[^.]+$/, '').replace(/[_-]+/g,' ').trim();
+    const base=file.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim();
     const layer:Layer={
       id:uid(),slot,name:base||('Layer '+slot),fileName:file.name,url:URL.createObjectURL(file),
       isVideo:file.type.startsWith('video/'),...getLayerSpawnPosition(slotDepth),z:slotDepth,scale:1,rotation:0,
-      visible:true,locked:false,opacity:100,width:0,height:0,
-      motionX:0,motionY:0,motionRotation:0,motionSpeed:1
+      visible:true,locked:false,opacity:100,width,height,motionX:0,motionY:0,motionRotation:0,motionSpeed:1
     };
     setLayers(prev=>[...prev.filter(item=>item.slot!==slot),layer]);
-    setSelectedId(layer.id);
-    setTab('properties');
+    setSelectedId(layer.id);setTab('properties');
   };
   const updateLayer = (id: string, patch: Partial<Layer>) => {
     recordHistory();
