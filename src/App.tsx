@@ -1108,6 +1108,7 @@ export default function App() {
       if(!file.type.startsWith('image/')){setAiSplitLoading('Please choose an image.');return;}
       setAiSplitLoading('Loading depth AI model…');
       let sourceUrl:string|undefined;
+      let cleanImgURL:string|undefined;
       try{
         const moduleUrl='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/+esm';
         const {pipeline,env}=await import(/* @vite-ignore */ moduleUrl);
@@ -1161,7 +1162,7 @@ export default function App() {
         console.log('[AI Split] RMBG inference complete');
         const personSegment=(Array.isArray(personSegments)?personSegments:[personSegments])[0];
         const personMaskRaw=personSegment?.mask;
-        if(!depthRawImage||!personMaskRaw)throw new Error('Model returned null');
+        if(!personMaskRaw)throw new Error('RMBG model returned no foreground mask.');
         if(!personMaskRaw?.data||!personMaskRaw.width||!personMaskRaw.height)throw new Error('RMBG-1.4 did not return a valid foreground alpha mask. Please retry.');
 
         // RMBG-1.4 returns a grayscale 0–255 foreground mask. Preserve its
@@ -1216,12 +1217,10 @@ export default function App() {
         };
         setAiSplitLoading('Inpainting subject before depth estimation…');
         const cleanImgBlob=await inpaintPerson(file,personMaskCanvas);
-        const cleanImgURL=URL.createObjectURL(cleanImgBlob);
-        let cleanImage:HTMLImageElement;
-        try {
-          cleanImage=new Image();
-          cleanImage.src=cleanImgURL;
-          await new Promise<void>((resolve,reject)=>{cleanImage.onload=()=>resolve();cleanImage.onerror=()=>reject(new Error('Could not load inpainted clean plate.'));});
+        cleanImgURL=URL.createObjectURL(cleanImgBlob);
+        const cleanImage=new Image();
+        cleanImage.src=cleanImgURL;
+        await new Promise<void>((resolve,reject)=>{cleanImage.onload=()=>resolve();cleanImage.onerror=()=>reject(new Error('Could not load inpainted clean plate.'));});
           setAiSplitLoading('Estimating depth from clean background…');
           console.log('[AI Split] starting depth inference on clean plate');
           const depthResult=await depthEstimator(cleanImgURL);
@@ -1388,6 +1387,7 @@ export default function App() {
         setAiSplitLoading('AI Split failed: '+(error instanceof Error?error.message:String(error)));
       }finally{
         if(sourceUrl)URL.revokeObjectURL(sourceUrl);
+        if(cleanImgURL)URL.revokeObjectURL(cleanImgURL);
       }
     };
     console.log('1. AI Split clicked');
