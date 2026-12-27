@@ -897,6 +897,7 @@ export default function App() {
   const [layers, setLayers] = useState<Layer[]>([]);
   const [aiSplitLoading,setAiSplitLoading]=useState('');
   const [aiSplitBusy,setAiSplitBusy]=useState(false);
+  const [splitMode,setSplitMode]=useState<'auto'|'quality'>('auto');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [motionClipboard,setMotionClipboard] = useState<{sourceId:string;sourceName:string;points:{time:number;transform:Transform}[]}|null>(null);
   const [motionStatus,setMotionStatus] = useState('');
@@ -1106,10 +1107,18 @@ export default function App() {
       const file=input.files?.[0];
       if(!file)return;
       if(!file.type.startsWith('image/')){setAiSplitLoading('Please choose an image.');return;}
-      setAiSplitLoading('Loading depth AI model…');
       let sourceUrl:string|undefined;
       let cleanImgURL:string|undefined;
       try{
+        sourceUrl=URL.createObjectURL(file);
+        const image=new Image();
+        image.src=sourceUrl;
+        await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('Could not read the selected image.'));});
+        if(image.naturalWidth>1280&&splitMode==='auto'){
+          setAiSplitLoading('HD image detected. Switch to Quality Mode for a 2-layer split, or use Auto for 6-layer with quality loss.');
+          return;
+        }
+        setAiSplitLoading('Loading AI model…');
         const moduleUrl='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/+esm';
         const {pipeline,env}=await import(/* @vite-ignore */ moduleUrl);
         env.allowLocalModels=false;
@@ -1120,11 +1129,7 @@ export default function App() {
         const reportProgress=(modelName:string)=>(progress:any)=>{
           const rawStatus=String(progress?.status??'downloading');
           const loaded=Number(progress?.loaded),total=Number(progress?.total);
-          const percent=Number.isFinite(loaded)&&Number.isFinite(total)&&total>0
-            ?' '+Math.round(loaded/total*100)+'%'
-            :'';
-          // Transformers.js emits "ready" as a model-file progress event.
-          // It does NOT mean AI Split has finished or layers were created.
+          const percent=Number.isFinite(loaded)&&Number.isFinite(total)&&total>0?' '+Math.round(loaded/total*100)+'%':'';
           if(rawStatus==='ready'){
             console.log('[AI Split] '+modelName+' model file ready');
             setAiSplitLoading('Model ready: '+modelName+' · preparing AI…');
@@ -1133,40 +1138,26 @@ export default function App() {
           console.log('[AI Split] '+modelName+' progress:',rawStatus,loaded,total);
           setAiSplitLoading(modelName+' · '+rawStatus+percent);
         };
-        setAiSplitLoading('Loading depth model…');
-        console.log('[AI Split] starting depth model load');
-        const depthPromise=pipeline('depth-estimation','Xenova/depth-anything-small-hf',{
-          dtype:'q8',revision:'main',progress_callback:reportProgress('Depth')
-        }).then((model: any)=>{
+        let depthEstimator:any=null;
+        if(splitMode==='auto'){
+          setAiSplitLoading('Loading depth model…');
+          depthEstimator=await pipeline('depth-estimation','Xenova/depth-anything-small-hf',{
+            dtype:'q8',revision:'main',progress_callback:reportProgress('Depth')
+          });
           console.log('[AI Split] depth model loaded');
-          setAiSplitLoading('Depth model loaded · loading background-removal model…');
-          return model;
-        });
-        console.log('[AI Split] starting RMBG model load');
-        const bgPromise=pipeline('image-segmentation','briaai/RMBG-1.4',{
+        }
+        setAiSplitLoading('Loading RMBG model…');
+        const bgRemover=await pipeline('image-segmentation','briaai/RMBG-1.4',{
           dtype:'q8',revision:'main',progress_callback:reportProgress('RMBG')
-        }).then((model: any)=>{
-          console.log('[AI Split] RMBG model loaded');
-          setAiSplitLoading('Both AI models loaded · preparing image…');
-          return model;
         });
-        const [depthEstimator,bgRemover]=await Promise.all([depthPromise,bgPromise]);
-        console.log('[AI Split] both model pipelines resolved');
-        sourceUrl=URL.createObjectURL(file);
-        const image=new Image();
-        image.src=sourceUrl;
-        await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('Could not read the selected image.'));});
+        console.log('[AI Split] RMBG model loaded');
         setAiSplitLoading('Removing the foreground subject…');
-        console.log('[AI Split] running RMBG before depth estimation');
         const personSegments=await bgRemover(sourceUrl);
         console.log('[AI Split] RMBG inference complete');
         const personSegment=(Array.isArray(personSegments)?personSegments:[personSegments])[0];
         const personMaskRaw=personSegment?.mask;
-        if(!personMaskRaw)throw new Error('RMBG model returned no foreground mask.');
         if(!personMaskRaw?.data||!personMaskRaw.width||!personMaskRaw.height)throw new Error('RMBG-1.4 did not return a valid foreground alpha mask. Please retry.');
 
-        // RMBG-1.4 returns a grayscale 0–255 foreground mask. Preserve its
-        // alpha values (including soft hair/edge pixels) instead of thresholding.
         const personMaskCanvas=document.createElement('canvas');
         personMaskCanvas.width=personMaskRaw.width;personMaskCanvas.height=personMaskRaw.height;
         const personMaskCtx=personMaskCanvas.getContext('2d',{willReadFrequently:true});
@@ -1181,6 +1172,41 @@ export default function App() {
         }
         personMaskCtx.putImageData(personMaskImage,0,0);
 
+        let additions:Layer[]=[];
+        if(splitMode==='quality'){
+          setAiSplitLoading('Creating full-resolution 2-layer quality split…');
+          const w=image.naturalWidth,h=image.naturalHeight;
+          const originalCanvas=document.createElement('canvas');originalCanvas.width=w;originalCanvas.height=h;
+          const originalCtx=originalCanvas.getContext('2d');
+          if(!originalCtx)throw new Error('Could not create original-resolution canvas.');
+          originalCtx.drawImage(image,0,0,w,h);
+          const backgroundCanvas=document.createElement('canvas');backgroundCanvas.width=w;backgroundCanvas.height=h;
+          const backgroundCtx=backgroundCanvas.getContext('2d');
+          if(!backgroundCtx)throw new Error('Could not create quality background layer.');
+          backgroundCtx.drawImage(image,0,0,w,h);
+          const fullMaskCanvas=document.createElement('canvas');fullMaskCanvas.width=w;fullMaskCanvas.height=h;
+          const fullMaskCtx=fullMaskCanvas.getContext('2d');
+          if(!fullMaskCtx)throw new Error('Could not upscale foreground mask.');
+          fullMaskCtx.drawImage(personMaskCanvas,0,0,w,h);
+          backgroundCtx.globalCompositeOperation='destination-out';
+          backgroundCtx.drawImage(fullMaskCanvas,0,0,w,h);
+          backgroundCtx.globalCompositeOperation='source-over';
+          const foregroundCanvas=document.createElement('canvas');foregroundCanvas.width=w;foregroundCanvas.height=h;
+          const foregroundCtx=foregroundCanvas.getContext('2d');
+          if(!foregroundCtx)throw new Error('Could not create foreground layer.');
+          foregroundCtx.drawImage(image,0,0,w,h);
+          foregroundCtx.globalCompositeOperation='destination-in';
+          foregroundCtx.drawImage(fullMaskCanvas,0,0,w,h);
+          foregroundCtx.globalCompositeOperation='source-over';
+          const toPngBlob=(canvas:HTMLCanvasElement,label:string)=>new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('PNG encoding failed for '+label+'.')),'image/png'));
+          const [backgroundBlob,foregroundBlob]=await Promise.all([toPngBlob(backgroundCanvas,'quality background'),toPngBlob(foregroundCanvas,'quality foreground')]);
+          const layerZ=[-6,4];
+          additions=[
+            {id:uid(),name:'Quality · Background',fileName:file.name+' · background',url:URL.createObjectURL(backgroundBlob),...getLayerSpawnPosition(layerZ[0]),z:layerZ[0],scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1},
+            {id:uid(),name:'Quality · Foreground',fileName:file.name+' · foreground',url:URL.createObjectURL(foregroundBlob),...getLayerSpawnPosition(layerZ[1]),z:layerZ[1],scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1}
+          ];
+          console.log('[AI Split] quality mode additions:',additions);
+        }else{
         // Build a clean-plate approximation before depth estimation: remove
         // the subject from the original and fill its masked area with blurred
         // surrounding image pixels. The original remains untouched for layer 6.
@@ -1359,13 +1385,220 @@ export default function App() {
           }
         };
 
+undCanvas.getContext('2d');
+          if(!backgroundCtx)throw new Error('Could not create quality background layer.');
+          backgroundCtx.drawImage(image,0,0,w,h);
+          const fullMaskCanvas=document.createElement('canvas');fullMaskCanvas.width=w;fullMaskCanvas.height=h;
+          const fullMaskCtx=fullMaskCanvas.getContext('2d');
+          if(!fullMaskCtx)throw new Error('Could not upscale foreground mask.');
+          fullMaskCtx.drawImage(personMaskCanvas,0,0,w,h);
+          backgroundCtx.globalCompositeOperation='destination-out';
+          backgroundCtx.drawImage(fullMaskCanvas,0,0,w,h);
+          backgroundCtx.globalCompositeOperation='source-over';
+          const foregroundCanvas=document.createElement('canvas');foregroundCanvas.width=w;foregroundCanvas.height=h;
+          const foregroundCtx=foregroundCanvas.getContext('2d');
+          if(!foregroundCtx)throw new Error('Could not create foreground layer.');
+          foregroundCtx.drawImage(image,0,0,w,h);
+          foregroundCtx.globalCompositeOperation='destination-in';
+          foregroundCtx.drawImage(fullMaskCanvas,0,0,w,h);
+          foregroundCtx.globalCompositeOperation='source-over';
+          const toPngBlob=(canvas:HTMLCanvasElement,label:string)=>new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('PNG encoding failed for '+label+'.')),'image/png'));
+          const [backgroundBlob,foregroundBlob]=await Promise.all([toPngBlob(backgroundCanvas,'quality background'),toPngBlob(foregroundCanvas,'quality foreground')]);
+          const layerZ=[-6,4];
+          additions=[
+            {id:uid(),name:'Quality · Background',fileName:file.name+' · background',url:URL.createObjectURL(backgroundBlob),...getLayerSpawnPosition(layerZ[0]),z:layerZ[0],scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1},
+            {id:uid(),name:'Quality · Foreground',fileName:file.name+' · foreground',url:URL.createObjectURL(foregroundBlob),...getLayerSpawnPosition(layerZ[1]),z:layerZ[1],scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1}
+          ];
+          console.log('[AI Split] quality mode additions:',additions);
+        }else{
+        // Build a clean-plate approximation before depth estimation: remove
+        // the subject from the original and fill its masked area with blurred
+        // surrounding image pixels. The original remains untouched for layer 6.
+        const inpaintPerson=async(originalFile:File,maskCanvas:HTMLCanvasElement):Promise<Blob>=>{
+          const original=new Image();
+          const originalUrl=URL.createObjectURL(originalFile);
+          try {
+            original.src=originalUrl;
+            await new Promise<void>((resolve,reject)=>{original.onload=()=>resolve();original.onerror=()=>reject(new Error('Could not load source image for inpainting.'));});
+            const w=original.naturalWidth,h=original.naturalHeight;
+            const base=document.createElement('canvas');base.width=w;base.height=h;
+            const baseCtx=base.getContext('2d');
+            if(!baseCtx)throw new Error('Could not create inpaint canvas.');
+            baseCtx.drawImage(original,0,0,w,h);
+            const mask=document.createElement('canvas');mask.width=w;mask.height=h;
+            const maskCtx=mask.getContext('2d');
+            if(!maskCtx)throw new Error('Could not create inpaint mask.');
+            maskCtx.drawImage(maskCanvas,0,0,w,h);
+            const blurred=document.createElement('canvas');blurred.width=w;blurred.height=h;
+            const blurredCtx=blurred.getContext('2d');
+            if(!blurredCtx)throw new Error('Could not create blurred background.');
+            blurredCtx.filter='blur(22px)';
+            blurredCtx.drawImage(original,0,0,w,h);
+            blurredCtx.filter='none';
+            // Restrict the blurred fill to the foreground mask only.
+            blurredCtx.globalCompositeOperation='destination-in';
+            blurredCtx.drawImage(mask,0,0,w,h);
+            blurredCtx.globalCompositeOperation='source-over';
+            baseCtx.drawImage(blurred,0,0,w,h);
+            return await new Promise<Blob>((resolve,reject)=>base.toBlob(blob=>blob?resolve(blob):reject(new Error('Could not encode clean plate.')),'image/png'));
+          } finally {
+            URL.revokeObjectURL(originalUrl);
+          }
+        };
+        setAiSplitLoading('Inpainting subject before depth estimation…');
+        const cleanImgBlob=await inpaintPerson(file,personMaskCanvas);
+        cleanImgURL=URL.createObjectURL(cleanImgBlob);
+        const cleanImage=new Image();
+        cleanImage.src=cleanImgURL;
+        await new Promise<void>((resolve,reject)=>{cleanImage.onload=()=>resolve();cleanImage.onerror=()=>reject(new Error('Could not load inpainted clean plate.'));});
+          setAiSplitLoading('Estimating depth from clean background…');
+          console.log('[AI Split] starting depth inference on clean plate');
+          const depthResult=await depthEstimator(cleanImgURL);
+          console.log('[AI Split] clean-plate depth inference complete');
+          const depthRawImage=depthResult?.depth;
+          if(!depthRawImage?.data||!depthRawImage.width||!depthRawImage.height)throw new Error('The depth model did not return a valid clean-plate depth image.');
+
+
+        const sliceWithCleanPlate=async():Promise<Layer[]>=>{
+          try {
+          if(!depthRawImage||!personMaskRaw)throw new Error('Model returned null');
+          console.log('slice start, depth:',depthRawImage.width,depthRawImage.height);
+          console.log('mask:',personMaskRaw?.width,personMaskRaw?.height);
+          const depthValues=depthRawImage.data as ArrayLike<number>;
+          const depthWidth=Number(depthRawImage.width),depthHeight=Number(depthRawImage.height);
+          let min=Infinity,max=-Infinity;
+          for(let i=0;i<depthValues.length;i++){
+            const value=Number(depthValues[i]);
+            if(Number.isFinite(value)){min=Math.min(min,value);max=Math.max(max,value);}
+          }
+          if(!Number.isFinite(min)||!Number.isFinite(max)||max-min<1e-8)throw new Error('The depth map has no usable depth range.');
+          // Keep working canvases at the original image resolution.
+          const sourceCanvas=document.createElement('canvas');
+          sourceCanvas.width=image.naturalWidth;sourceCanvas.height=image.naturalHeight;
+          const sourceCtx=sourceCanvas.getContext('2d',{willReadFrequently:true});
+          if(!sourceCtx)throw new Error('Could not prepare the source image.');
+          sourceCtx.drawImage(image,0,0,sourceCanvas.width,sourceCanvas.height);
+          const sourcePixels=sourceCtx.getImageData(0,0,sourceCanvas.width,sourceCanvas.height).data;
+          const cleanPlateCanvas=document.createElement('canvas');
+          cleanPlateCanvas.width=sourceCanvas.width;cleanPlateCanvas.height=sourceCanvas.height;
+          const cleanPlateCtx=cleanPlateCanvas.getContext('2d',{willReadFrequently:true});
+          if(!cleanPlateCtx)throw new Error('Could not prepare clean-plate pixels.');
+          cleanPlateCtx.drawImage(cleanImage,0,0,cleanPlateCanvas.width,cleanPlateCanvas.height);
+          const cleanPlatePixels=cleanPlateCtx.getImageData(0,0,cleanPlateCanvas.width,cleanPlateCanvas.height).data;
+          const sourceWidth=image.naturalWidth,sourceHeight=image.naturalHeight;
+
+          // Upscale depth values directly into a source-resolution canvas.
+          const depthCanvas=document.createElement('canvas');
+          depthCanvas.width=sourceWidth;depthCanvas.height=sourceHeight;
+          const depthCtx=depthCanvas.getContext('2d',{willReadFrequently:true});
+          if(!depthCtx)throw new Error('Could not create the source-resolution depth map.');
+          const depthImage=depthCtx.createImageData(sourceWidth,sourceHeight);
+          for(let y=0;y<sourceHeight;y++){
+            const sy=Math.min(depthHeight-1,Math.floor(y*depthHeight/sourceHeight));
+            for(let x=0;x<sourceWidth;x++){
+              const sx=Math.min(depthWidth-1,Math.floor(x*depthWidth/sourceWidth));
+              const value=Number(depthValues[sy*depthWidth+sx]);
+              const normalized=Math.max(0,Math.min(255,Math.round((value-min)/(max-min)*255)));
+              const p=(y*sourceWidth+x)*4;
+              depthImage.data[p]=normalized;depthImage.data[p+1]=normalized;depthImage.data[p+2]=normalized;depthImage.data[p+3]=255;
+            }
+          }
+          depthCtx.putImageData(depthImage,0,0);
+          const depthPixels=depthCtx.getImageData(0,0,sourceWidth,sourceHeight).data;
+
+          // Upscale RMBG alpha to source size; preserve it for the foreground.
+          const fullMaskCanvas=document.createElement('canvas');
+          fullMaskCanvas.width=sourceWidth;fullMaskCanvas.height=sourceHeight;
+          const fullMaskCtx=fullMaskCanvas.getContext('2d',{willReadFrequently:true});
+          if(!fullMaskCtx)throw new Error('Could not upscale the RMBG mask.');
+          const fullMaskImage=fullMaskCtx.createImageData(sourceWidth,sourceHeight);
+          for(let y=0;y<sourceHeight;y++){
+            const sy=Math.min(personMaskRaw.height-1,Math.floor(y*personMaskRaw.height/sourceHeight));
+            for(let x=0;x<sourceWidth;x++){
+              const sx=Math.min(personMaskRaw.width-1,Math.floor(x*personMaskRaw.width/sourceWidth));
+              const rawValue=Number(personMaskRaw.data[sy*personMaskRaw.width+sx]);
+              const alpha=Math.max(0,Math.min(255,Math.round(rawValue<=1?rawValue*255:rawValue)));
+              const p=(y*sourceWidth+x)*4;
+              fullMaskImage.data[p]=255;fullMaskImage.data[p+1]=255;fullMaskImage.data[p+2]=255;fullMaskImage.data[p+3]=alpha;
+            }
+          }
+          fullMaskCtx.putImageData(fullMaskImage,0,0);
+          const personAlpha=fullMaskCtx.getImageData(0,0,sourceWidth,sourceHeight).data;
+
+          // Expand the mask edge by about 8 source pixels to remove the RMBG halo.
+          const dilatedMaskCanvas=document.createElement('canvas');
+          dilatedMaskCanvas.width=sourceWidth;dilatedMaskCanvas.height=sourceHeight;
+          const dilatedMaskCtx=dilatedMaskCanvas.getContext('2d',{willReadFrequently:true});
+          if(!dilatedMaskCtx)throw new Error('Could not create the expanded foreground mask.');
+          dilatedMaskCtx.filter='blur(4px)';
+          dilatedMaskCtx.drawImage(fullMaskCanvas,0,0);
+          dilatedMaskCtx.filter='none';
+          const dilatedMaskPixels=dilatedMaskCtx.getImageData(0,0,sourceWidth,sourceHeight).data;
+          const dilatedMask=new Uint8Array(sourceWidth*sourceHeight);
+          for(let i=0;i<dilatedMask.length;i++)dilatedMask[i]=dilatedMaskPixels[i*4+3];
+
+          const thresholds=[0,55,110,165,220,255];
+          const layerZ=[-6,-3.5,-1.5,0,2,4];
+          const created:Layer[]=[];
+
+          // Layers 1–5 contain background only. Any pixel with foreground
+          // confidence >= 10 is excluded, removing the person from every depth slice.
+          for(let i=0;i<5;i++){
+            setAiSplitLoading('Slicing background layer '+(i+1)+' of 6…');
+            const lower=thresholds[i],upper=thresholds[i+1];
+            const canvas=document.createElement('canvas');
+            canvas.width=sourceCanvas.width;canvas.height=sourceCanvas.height;
+            const ctx=canvas.getContext('2d',{willReadFrequently:true});
+            if(!ctx)throw new Error('Could not create background layer '+(i+1)+'.');
+            const output=ctx.createImageData(canvas.width,canvas.height);
+            for(let p=0;p<sourcePixels.length;p+=4){
+              const depth=depthPixels[p];
+              const matches=depth>=lower&&(i===4?depth<=upper:depth<upper);
+              output.data[p]=cleanPlatePixels[p];output.data[p+1]=cleanPlatePixels[p+1];output.data[p+2]=cleanPlatePixels[p+2];
+              output.data[p+3]=matches?sourcePixels[p+3]:0;
+            }
+            ctx.putImageData(output,0,0);
+            const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('PNG encoding failed for background layer '+(i+1)+'.')),'image/png'));
+            const z=layerZ[i];
+            created.push({id:uid(),name:'AI Depth '+(i+1),fileName:file.name+' · background '+(i+1),url:URL.createObjectURL(blob),...getLayerSpawnPosition(z),z,scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1});
+          }
+
+          // Layer 6 is the original foreground with RMBG's soft alpha applied directly.
+          setAiSplitLoading('Creating foreground cutout · layer 6 of 6…');
+          const subjectCanvas=document.createElement('canvas');
+          subjectCanvas.width=sourceCanvas.width;subjectCanvas.height=sourceCanvas.height;
+          const subjectCtx=subjectCanvas.getContext('2d',{willReadFrequently:true});
+          if(!subjectCtx)throw new Error('Could not create the foreground cutout.');
+          const subjectImage=subjectCtx.createImageData(subjectCanvas.width,subjectCanvas.height);
+          for(let p=0;p<sourcePixels.length;p+=4){
+            subjectImage.data[p]=sourcePixels[p];subjectImage.data[p+1]=sourcePixels[p+1];subjectImage.data[p+2]=sourcePixels[p+2];
+            subjectImage.data[p+3]=Math.round(sourcePixels[p+3]*personAlpha[p+3]/255);
+          }
+          subjectCtx.putImageData(subjectImage,0,0);
+          const subjectBlob=await new Promise<Blob>((resolve,reject)=>subjectCanvas.toBlob(value=>value?resolve(value):reject(new Error('PNG encoding failed for foreground layer.')),'image/png'));
+          const subjectZ=layerZ[5];
+          created.push({id:uid(),name:'AI Depth 6 · Foreground',fileName:file.name+' · RMBG foreground',url:URL.createObjectURL(subjectBlob),...getLayerSpawnPosition(subjectZ),z:subjectZ,scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1});
+          console.log('additions built:',created.length,created);
+          if(created.length===0)throw new Error('additions empty');
+          console.log('[AI Split] sliceWithCleanPlate created:',created);
+          return created;
+          } catch(error) {
+            console.error('sliceWithCleanPlate CRASHED:',error);
+            setAiSplitLoading('Split failed: '+(error instanceof Error?error.message:String(error)));
+            throw error;
+          }
+        };
+
+        }
+
         // Await the complete six-layer generation before mutating editor state.
         console.log('3. Before sliceWithCleanPlate');
         const additions:Layer[]=await sliceWithCleanPlate();
         console.log('additions:',additions);
         console.log('[AI Split] additions:',additions);
-        if(!Array.isArray(additions)||additions.length!==6) {
-          throw new Error('AI Split generated '+(additions?.length??0)+' layers; expected 6.');
+        const expectedLayers=splitMode==='quality'?2:6;
+        if(!Array.isArray(additions)||additions.length!==expectedLayers) {
+          throw new Error('AI Split generated '+(additions?.length??0)+' layers; expected '+expectedLayers+'.');
         }
         for(const [index,layer] of additions.entries()) {
           if(!layer.id||typeof layer.url!=='string'||!layer.url.startsWith('blob:')||typeof layer.z!=='number'||typeof layer.visible!=='boolean') {
@@ -1379,9 +1612,9 @@ export default function App() {
           return next;
         });
         console.log('4. After setLayers called');
-        setSelectedId(additions[3]?.id??additions[0]?.id??null);
+        setSelectedId(additions[splitMode==='quality'?1:3]?.id??additions[0]?.id??null);
         setTab('properties');
-        setAiSplitLoading('AI Split complete · 6 layers added.');
+        setAiSplitLoading('AI Split complete · '+expectedLayers+' layers added.');
       }catch(error){
         console.error('AI Split failed:',error);
         setAiSplitLoading('AI Split failed: '+(error instanceof Error?error.message:String(error)));
