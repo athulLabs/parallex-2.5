@@ -1109,13 +1109,13 @@ export default function App() {
       setAiSplitLoading('Loading depth AI model…');
       let sourceUrl:string|undefined;
       try{
-        const moduleUrl='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.1/+esm';
+        const moduleUrl='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/+esm';
         const {pipeline,env}=await import(/* @vite-ignore */ moduleUrl);
         env.allowLocalModels=false;
         env.allowRemoteModels=true;
         env.remoteHost='https://huggingface.co/';
         env.useBrowserCache=true;
-        env.backends.onnx.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.1/dist/';
+        env.backends.onnx.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/';
         const reportProgress=(modelName:string)=>(progress:any)=>{
           const rawStatus=String(progress?.status??'downloading');
           const loaded=Number(progress?.loaded),total=Number(progress?.total);
@@ -1135,7 +1135,7 @@ export default function App() {
         setAiSplitLoading('Loading depth model…');
         console.log('[AI Split] starting depth model load');
         const depthPromise=pipeline('depth-estimation','Xenova/depth-anything-small-hf',{
-          quantized:true,revision:'main',progress_callback:reportProgress('Depth')
+          dtype:'q8',revision:'main',progress_callback:reportProgress('Depth')
         }).then((model: any)=>{
           console.log('[AI Split] depth model loaded');
           setAiSplitLoading('Depth model loaded · loading background-removal model…');
@@ -1143,7 +1143,7 @@ export default function App() {
         });
         console.log('[AI Split] starting RMBG model load');
         const bgPromise=pipeline('image-segmentation','briaai/RMBG-1.4',{
-          quantized:true,revision:'main',progress_callback:reportProgress('RMBG')
+          dtype:'q8',revision:'main',progress_callback:reportProgress('RMBG')
         }).then((model: any)=>{
           console.log('[AI Split] RMBG model loaded');
           setAiSplitLoading('Both AI models loaded · preparing image…');
