@@ -1155,16 +1155,10 @@ export default function App() {
         const image=new Image();
         image.src=sourceUrl;
         await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('Could not read the selected image.'));});
-        setAiSplitLoading('Estimating depth and removing the background…');
-        setAiSplitLoading('Running depth estimation and RMBG segmentation…');
-        console.log('[AI Split] starting image inference');
-        const [result,personSegments]=await Promise.all([
-          depthEstimator(sourceUrl).then((value: any)=>{console.log('[AI Split] depth inference complete');return value;}),
-          bgRemover(sourceUrl).then((value: any)=>{console.log('[AI Split] RMBG inference complete');return value;})
-        ]);
-        console.log('[AI Split] both inference pipelines resolved');
-        const depthRawImage=result?.depth;
-        if(!depthRawImage?.data||!depthRawImage.width||!depthRawImage.height)throw new Error('The depth model did not return a valid depth image.');
+        setAiSplitLoading('Removing the foreground subject…');
+        console.log('[AI Split] running RMBG before depth estimation');
+        const personSegments=await bgRemover(sourceUrl);
+        console.log('[AI Split] RMBG inference complete');
         const personSegment=(Array.isArray(personSegments)?personSegments:[personSegments])[0];
         const personMaskRaw=personSegment?.mask;
         if(!depthRawImage||!personMaskRaw)throw new Error('Model returned null');
@@ -1186,7 +1180,57 @@ export default function App() {
         }
         personMaskCtx.putImageData(personMaskImage,0,0);
 
-        const sliceWithRMBG=async():Promise<Layer[]>=>{
+        // Build a clean-plate approximation before depth estimation: remove
+        // the subject from the original and fill its masked area with blurred
+        // surrounding image pixels. The original remains untouched for layer 6.
+        const inpaintPerson=async(originalFile:File,maskCanvas:HTMLCanvasElement):Promise<Blob>=>{
+          const original=new Image();
+          const originalUrl=URL.createObjectURL(originalFile);
+          try {
+            original.src=originalUrl;
+            await new Promise<void>((resolve,reject)=>{original.onload=()=>resolve();original.onerror=()=>reject(new Error('Could not load source image for inpainting.'));});
+            const w=original.naturalWidth,h=original.naturalHeight;
+            const base=document.createElement('canvas');base.width=w;base.height=h;
+            const baseCtx=base.getContext('2d');
+            if(!baseCtx)throw new Error('Could not create inpaint canvas.');
+            baseCtx.drawImage(original,0,0,w,h);
+            const mask=document.createElement('canvas');mask.width=w;mask.height=h;
+            const maskCtx=mask.getContext('2d');
+            if(!maskCtx)throw new Error('Could not create inpaint mask.');
+            maskCtx.drawImage(maskCanvas,0,0,w,h);
+            const blurred=document.createElement('canvas');blurred.width=w;blurred.height=h;
+            const blurredCtx=blurred.getContext('2d');
+            if(!blurredCtx)throw new Error('Could not create blurred background.');
+            blurredCtx.filter='blur(22px)';
+            blurredCtx.drawImage(original,0,0,w,h);
+            blurredCtx.filter='none';
+            // Restrict the blurred fill to the foreground mask only.
+            blurredCtx.globalCompositeOperation='destination-in';
+            blurredCtx.drawImage(mask,0,0,w,h);
+            blurredCtx.globalCompositeOperation='source-over';
+            baseCtx.drawImage(blurred,0,0,w,h);
+            return await new Promise<Blob>((resolve,reject)=>base.toBlob(blob=>blob?resolve(blob):reject(new Error('Could not encode clean plate.')),'image/png'));
+          } finally {
+            URL.revokeObjectURL(originalUrl);
+          }
+        };
+        setAiSplitLoading('Inpainting subject before depth estimation…');
+        const cleanImgBlob=await inpaintPerson(file,personMaskCanvas);
+        const cleanImgURL=URL.createObjectURL(cleanImgBlob);
+        let cleanImage:HTMLImageElement;
+        try {
+          cleanImage=new Image();
+          cleanImage.src=cleanImgURL;
+          await new Promise<void>((resolve,reject)=>{cleanImage.onload=()=>resolve();cleanImage.onerror=()=>reject(new Error('Could not load inpainted clean plate.'));});
+          setAiSplitLoading('Estimating depth from clean background…');
+          console.log('[AI Split] starting depth inference on clean plate');
+          const depthResult=await depthEstimator(cleanImgURL);
+          console.log('[AI Split] clean-plate depth inference complete');
+          const depthRawImage=depthResult?.depth;
+          if(!depthRawImage?.data||!depthRawImage.width||!depthRawImage.height)throw new Error('The depth model did not return a valid clean-plate depth image.');
+
+
+        const sliceWithCleanPlate=async():Promise<Layer[]>=>{
           try {
           if(!depthRawImage||!personMaskRaw)throw new Error('Model returned null');
           console.log('slice start, depth:',depthRawImage.width,depthRawImage.height);
@@ -1206,6 +1250,12 @@ export default function App() {
           if(!sourceCtx)throw new Error('Could not prepare the source image.');
           sourceCtx.drawImage(image,0,0,sourceCanvas.width,sourceCanvas.height);
           const sourcePixels=sourceCtx.getImageData(0,0,sourceCanvas.width,sourceCanvas.height).data;
+          const cleanPlateCanvas=document.createElement('canvas');
+          cleanPlateCanvas.width=sourceCanvas.width;cleanPlateCanvas.height=sourceCanvas.height;
+          const cleanPlateCtx=cleanPlateCanvas.getContext('2d',{willReadFrequently:true});
+          if(!cleanPlateCtx)throw new Error('Could not prepare clean-plate pixels.');
+          cleanPlateCtx.drawImage(cleanImage,0,0,cleanPlateCanvas.width,cleanPlateCanvas.height);
+          const cleanPlatePixels=cleanPlateCtx.getImageData(0,0,cleanPlateCanvas.width,cleanPlateCanvas.height).data;
           const sourceWidth=image.naturalWidth,sourceHeight=image.naturalHeight;
 
           // Upscale depth values directly into a source-resolution canvas.
@@ -1274,9 +1324,8 @@ export default function App() {
             const output=ctx.createImageData(canvas.width,canvas.height);
             for(let p=0;p<sourcePixels.length;p+=4){
               const depth=depthPixels[p];
-              const isBackground=dilatedMask[p/4]<5;
-              const matches=isBackground&&depth>=lower&&(i===4?depth<=upper:depth<upper);
-              output.data[p]=sourcePixels[p];output.data[p+1]=sourcePixels[p+1];output.data[p+2]=sourcePixels[p+2];
+              const matches=depth>=lower&&(i===4?depth<=upper:depth<upper);
+              output.data[p]=cleanPlatePixels[p];output.data[p+1]=cleanPlatePixels[p+1];output.data[p+2]=cleanPlatePixels[p+2];
               output.data[p+3]=matches?sourcePixels[p+3]:0;
             }
             ctx.putImageData(output,0,0);
@@ -1302,18 +1351,18 @@ export default function App() {
           created.push({id:uid(),name:'AI Depth 6 · Foreground',fileName:file.name+' · RMBG foreground',url:URL.createObjectURL(subjectBlob),...getLayerSpawnPosition(subjectZ),z:subjectZ,scale:1,rotation:0,visible:true,locked:false,opacity:100,width:0,height:0,motionX:0,motionY:0,motionRotation:0,motionSpeed:1});
           console.log('additions built:',created.length,created);
           if(created.length===0)throw new Error('additions empty');
-          console.log('[AI Split] sliceWithRMBG created:',created);
+          console.log('[AI Split] sliceWithCleanPlate created:',created);
           return created;
           } catch(error) {
-            console.error('sliceWithRMBG CRASHED:',error);
+            console.error('sliceWithCleanPlate CRASHED:',error);
             setAiSplitLoading('Split failed: '+(error instanceof Error?error.message:String(error)));
             throw error;
           }
         };
 
         // Await the complete six-layer generation before mutating editor state.
-        console.log('3. Before sliceWithRMBG');
-        const additions:Layer[]=await sliceWithRMBG();
+        console.log('3. Before sliceWithCleanPlate');
+        const additions:Layer[]=await sliceWithCleanPlate();
         console.log('additions:',additions);
         console.log('[AI Split] additions:',additions);
         if(!Array.isArray(additions)||additions.length!==6) {
