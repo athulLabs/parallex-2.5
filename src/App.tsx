@@ -1199,36 +1199,65 @@ export default function App() {
             if(Number.isFinite(value)){min=Math.min(min,value);max=Math.max(max,value);}
           }
           if(!Number.isFinite(min)||!Number.isFinite(max)||max-min<1e-8)throw new Error('The depth map has no usable depth range.');
-          const depthCanvas=document.createElement('canvas');
-          depthCanvas.width=depthWidth;depthCanvas.height=depthHeight;
-          const depthCtx=depthCanvas.getContext('2d',{willReadFrequently:true});
-          if(!depthCtx)throw new Error('Could not create the depth-map canvas.');
-          const depthImage=depthCtx.createImageData(depthWidth,depthHeight);
-          for(let i=0;i<depthValues.length;i++){
-            const normalized=Math.max(0,Math.min(255,Math.round((Number(depthValues[i])-min)/(max-min)*255)));
-            const p=i*4;
-            depthImage.data[p]=normalized;depthImage.data[p+1]=normalized;depthImage.data[p+2]=normalized;depthImage.data[p+3]=255;
-          }
-          depthCtx.putImageData(depthImage,0,0);
-
+          // Keep working canvases at the original image resolution.
           const sourceCanvas=document.createElement('canvas');
           sourceCanvas.width=image.naturalWidth;sourceCanvas.height=image.naturalHeight;
           const sourceCtx=sourceCanvas.getContext('2d',{willReadFrequently:true});
           if(!sourceCtx)throw new Error('Could not prepare the source image.');
-          sourceCtx.drawImage(image,0,0);
+          sourceCtx.drawImage(image,0,0,sourceCanvas.width,sourceCanvas.height);
           const sourcePixels=sourceCtx.getImageData(0,0,sourceCanvas.width,sourceCanvas.height).data;
-          const alignedDepth=document.createElement('canvas');
-          alignedDepth.width=sourceCanvas.width;alignedDepth.height=sourceCanvas.height;
-          const alignedCtx=alignedDepth.getContext('2d',{willReadFrequently:true});
-          if(!alignedCtx)throw new Error('Could not align the depth map.');
-          alignedCtx.drawImage(depthCanvas,0,0,alignedDepth.width,alignedDepth.height);
-          const depthPixels=alignedCtx.getImageData(0,0,alignedDepth.width,alignedDepth.height).data;
-          const alignedPersonMask=document.createElement('canvas');
-          alignedPersonMask.width=sourceCanvas.width;alignedPersonMask.height=sourceCanvas.height;
-          const alignedPersonCtx=alignedPersonMask.getContext('2d',{willReadFrequently:true});
-          if(!alignedPersonCtx)throw new Error('Could not align the RMBG mask.');
-          alignedPersonCtx.drawImage(personMaskCanvas,0,0,alignedPersonMask.width,alignedPersonMask.height);
-          const personAlpha=alignedPersonCtx.getImageData(0,0,alignedPersonMask.width,alignedPersonMask.height).data;
+          const sourceWidth=image.naturalWidth,sourceHeight=image.naturalHeight;
+
+          // Upscale depth values directly into a source-resolution canvas.
+          const depthCanvas=document.createElement('canvas');
+          depthCanvas.width=sourceWidth;depthCanvas.height=sourceHeight;
+          const depthCtx=depthCanvas.getContext('2d',{willReadFrequently:true});
+          if(!depthCtx)throw new Error('Could not create the source-resolution depth map.');
+          const depthImage=depthCtx.createImageData(sourceWidth,sourceHeight);
+          for(let y=0;y<sourceHeight;y++){
+            const sy=Math.min(depthHeight-1,Math.floor(y*depthHeight/sourceHeight));
+            for(let x=0;x<sourceWidth;x++){
+              const sx=Math.min(depthWidth-1,Math.floor(x*depthWidth/sourceWidth));
+              const value=Number(depthValues[sy*depthWidth+sx]);
+              const normalized=Math.max(0,Math.min(255,Math.round((value-min)/(max-min)*255)));
+              const p=(y*sourceWidth+x)*4;
+              depthImage.data[p]=normalized;depthImage.data[p+1]=normalized;depthImage.data[p+2]=normalized;depthImage.data[p+3]=255;
+            }
+          }
+          depthCtx.putImageData(depthImage,0,0);
+          const depthPixels=depthCtx.getImageData(0,0,sourceWidth,sourceHeight).data;
+
+          // Upscale RMBG alpha to source size; preserve it for the foreground.
+          const fullMaskCanvas=document.createElement('canvas');
+          fullMaskCanvas.width=sourceWidth;fullMaskCanvas.height=sourceHeight;
+          const fullMaskCtx=fullMaskCanvas.getContext('2d',{willReadFrequently:true});
+          if(!fullMaskCtx)throw new Error('Could not upscale the RMBG mask.');
+          const fullMaskImage=fullMaskCtx.createImageData(sourceWidth,sourceHeight);
+          for(let y=0;y<sourceHeight;y++){
+            const sy=Math.min(personMaskRaw.height-1,Math.floor(y*personMaskRaw.height/sourceHeight));
+            for(let x=0;x<sourceWidth;x++){
+              const sx=Math.min(personMaskRaw.width-1,Math.floor(x*personMaskRaw.width/sourceWidth));
+              const rawValue=Number(personMaskRaw.data[sy*personMaskRaw.width+sx]);
+              const alpha=Math.max(0,Math.min(255,Math.round(rawValue<=1?rawValue*255:rawValue)));
+              const p=(y*sourceWidth+x)*4;
+              fullMaskImage.data[p]=255;fullMaskImage.data[p+1]=255;fullMaskImage.data[p+2]=255;fullMaskImage.data[p+3]=alpha;
+            }
+          }
+          fullMaskCtx.putImageData(fullMaskImage,0,0);
+          const personAlpha=fullMaskCtx.getImageData(0,0,sourceWidth,sourceHeight).data;
+
+          // Expand the mask edge by about 8 source pixels to remove the RMBG halo.
+          const dilatedMaskCanvas=document.createElement('canvas');
+          dilatedMaskCanvas.width=sourceWidth;dilatedMaskCanvas.height=sourceHeight;
+          const dilatedMaskCtx=dilatedMaskCanvas.getContext('2d',{willReadFrequently:true});
+          if(!dilatedMaskCtx)throw new Error('Could not create the expanded foreground mask.');
+          dilatedMaskCtx.filter='blur(4px)';
+          dilatedMaskCtx.drawImage(fullMaskCanvas,0,0);
+          dilatedMaskCtx.filter='none';
+          const dilatedMaskPixels=dilatedMaskCtx.getImageData(0,0,sourceWidth,sourceHeight).data;
+          const dilatedMask=new Uint8Array(sourceWidth*sourceHeight);
+          for(let i=0;i<dilatedMask.length;i++)dilatedMask[i]=dilatedMaskPixels[i*4+3];
+
           const thresholds=[0,55,110,165,220,255];
           const layerZ=[-6,-3.5,-1.5,0,2,4];
           const created:Layer[]=[];
@@ -1245,7 +1274,7 @@ export default function App() {
             const output=ctx.createImageData(canvas.width,canvas.height);
             for(let p=0;p<sourcePixels.length;p+=4){
               const depth=depthPixels[p];
-              const isBackground=personAlpha[p+3]<10;
+              const isBackground=dilatedMask[p/4]<5;
               const matches=isBackground&&depth>=lower&&(i===4?depth<=upper:depth<upper);
               output.data[p]=sourcePixels[p];output.data[p+1]=sourcePixels[p+1];output.data[p+2]=sourcePixels[p+2];
               output.data[p+3]=matches?sourcePixels[p+3]:0;
@@ -1285,6 +1314,7 @@ export default function App() {
         // Await the complete six-layer generation before mutating editor state.
         console.log('3. Before sliceWithRMBG');
         const additions:Layer[]=await sliceWithRMBG();
+        console.log('additions:',additions);
         console.log('[AI Split] additions:',additions);
         if(!Array.isArray(additions)||additions.length!==6) {
           throw new Error('AI Split generated '+(additions?.length??0)+' layers; expected 6.');
