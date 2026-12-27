@@ -1013,6 +1013,8 @@ export default function App() {
     const t=raw*raw*(3-2*raw);
     return {x:before.camera.x+(after.camera.x-before.camera.x)*t,y:before.camera.y+(after.camera.y-before.camera.y)*t,zoom:before.camera.zoom+(after.camera.zoom-before.camera.zoom)*t,z:(before.camera.z??20)+((after.camera.z??20)-(before.camera.z??20))*t,roll:(before.camera.roll??0)+((after.camera.roll??0)-(before.camera.roll??0))*t,yaw:(before.camera.yaw??0)+((after.camera.yaw??0)-(before.camera.yaw??0))*t,pitch:(before.camera.pitch??0)+((after.camera.pitch??0)-(before.camera.pitch??0))*t,dollyZoom:(before.camera.dollyZoom??20)+((after.camera.dollyZoom??20)-(before.camera.dollyZoom??20))*t};
   })();
+  // Feed the evaluated camera (including keyframe interpolation) to the live Three.js render loop.
+  cameraSettingsRef.current=animatedCamera;
   const makeFrame = (time:number, layerSnapshot:Layer[]=animatedLayers, cameraSnapshot:CameraTransform=animatedCamera):Keyframe => ({
     id:uid(),time:Number(time.toFixed(2)),
     layers:Object.fromEntries(layerSnapshot.map(layer=>[layer.id,{x:layer.x,y:layer.y,z:layer.z,scale:layer.scale,scaleX:layer.scaleX??1,scaleY:layer.scaleY??1,scaleZ:layer.scaleZ??1,rotation:layer.rotation,opacity:layer.opacity}])),
@@ -1348,7 +1350,7 @@ export default function App() {
     image.src=url;
   });
   const warnTextureLimit = (width:number,height:number) => {
-    const max=workRendererRef.current?.capabilities.maxTextureSize??0;
+    const max=previewRendererRef.current?.capabilities.maxTextureSize??0;
     if(max&&Math.max(width,height)>max)alert('This image is '+width+' × '+height+' px, but this device GPU supports textures up to '+max+' px. The original file is preserved, but the live 3D preview may not display it at full resolution.');
     else if(max&&Math.max(width,height)>=4096&&max<4096)alert('Your GPU texture limit is '+max+' px. The original image is preserved; preview may be downscaled by the GPU.');
   };
