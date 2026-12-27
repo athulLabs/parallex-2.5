@@ -727,7 +727,9 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
   float vignette=1.0-uFxVignette*smoothstep(.25,.78,length(vMapUv-vec2(.5)));
   fxColor*=vignette;
 #endif
-  float noise=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5;
+  // Anchor film grain to the image UVs, not screen pixels, so it does not crawl when the camera moves.
+  vec2 grainCell=floor(vMapUv*vec2(2048.0,2048.0));
+  float noise=fract(sin(dot(grainCell,vec2(12.9898,78.233)))*43758.5453)-.5;
   fxColor+=noise*uFxGrain*.10;
   diffuseColor.rgb=fxColor;
 `);
@@ -758,8 +760,9 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
             return;
           }
           texture.colorSpace = THREE.SRGBColorSpace;
-          texture.generateMipmaps = false;
-          texture.minFilter = THREE.LinearFilter;
+          // Mipmaps reduce pixel shimmer/aliasing while the camera moves or zooms.
+          texture.generateMipmaps = true;
+          texture.minFilter = THREE.LinearMipmapLinearFilter;
           texture.magFilter = THREE.LinearFilter;
           const maxTextureSize=workRendererRef.current?.capabilities.maxTextureSize??0;
           const textureImage=texture.image as HTMLImageElement;
