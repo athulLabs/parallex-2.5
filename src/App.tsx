@@ -1750,7 +1750,7 @@ export default function App() {
         <Viewport aspectRatio={aspectRatio} layers={animatedLayers} selectedId={selectedId} onSelect={id=>{setSelectedId(id);setTab('properties');}} onMove={(id,x,y)=>updateLayer(id,{x,y})} onMoveEnd={commitCurrentKeyframe} onCameraZoom={zoom=>updateCamera({zoom})} onCameraPan={patch=>updateCamera(patch)} onCameraReset={()=>{const reset={x:0,y:0,zoom:1,z:20,roll:0,yaw:0,pitch:0};cameraTransformRef.current=reset;setCameraTransform(reset);setLiveEditTime(null);}} cameraTransform={animatedCamera} playing={playing} playhead={playhead} windStrength={windStrength} windDirection={windDirection} atmosphere={atmosphere} environment={environment} cameraFx={cameraFx} depthOfField={depthOfField} dofAperture={dofAperture} dofAutoFocus={dofAutoFocus} dofFocusDistance={dofFocusDistance}/>
         <div className="six-layer-dock" aria-label="Six individual scene layer upload slots">
           <div className="six-layer-heading"><b>SCENE DEPTH</b><span>Upload one asset into each layer</span></div>
-          <div className="split-mode-toggle" role="group" aria-label="AI Split mode">
+          <div className="loop-axis-grid" role="group" aria-label="AI Split mode">
             <button type="button" className={splitMode==='auto'?'active':''} onClick={()=>setSplitMode('auto')}>Auto Mode · 6 layers, may blur</button>
             <button type="button" className={splitMode==='quality'?'active':''} onClick={()=>setSplitMode('quality')}>Quality Mode · 2 layers, max clarity</button>
           </div>
