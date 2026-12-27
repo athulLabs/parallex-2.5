@@ -1371,7 +1371,6 @@ export default function App() {
     if(!file.type.startsWith('image/')&&!file.type.startsWith('video/'))return;
     const {width,height}=await readSourceDimensions(file);
     console.log('Uploaded layer size:',width,height);
-    if(width&&height)warnTextureLimit(width,height);
     recordHistory();
     const slotDepth=[-6,-3.5,-1.5,0,2,4][slot-1];
     const base=file.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim();
