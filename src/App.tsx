@@ -1136,7 +1136,7 @@ export default function App() {
         console.log('[AI Split] starting depth model load');
         const depthPromise=pipeline('depth-estimation','Xenova/depth-anything-small-hf',{
           quantized:true,revision:'main',progress_callback:reportProgress('Depth')
-        }).then(model=>{
+        }).then((model: any)=>{
           console.log('[AI Split] depth model loaded');
           setAiSplitLoading('Depth model loaded · loading background-removal model…');
           return model;
@@ -1144,7 +1144,7 @@ export default function App() {
         console.log('[AI Split] starting RMBG model load');
         const bgPromise=pipeline('image-segmentation','briaai/RMBG-1.4',{
           quantized:true,revision:'main',progress_callback:reportProgress('RMBG')
-        }).then(model=>{
+        }).then((model: any)=>{
           console.log('[AI Split] RMBG model loaded');
           setAiSplitLoading('Both AI models loaded · preparing image…');
           return model;
@@ -1159,8 +1159,8 @@ export default function App() {
         setAiSplitLoading('Running depth estimation and RMBG segmentation…');
         console.log('[AI Split] starting image inference');
         const [result,personSegments]=await Promise.all([
-          depthEstimator(sourceUrl).then(value=>{console.log('[AI Split] depth inference complete');return value;}),
-          bgRemover(sourceUrl).then(value=>{console.log('[AI Split] RMBG inference complete');return value;})
+          depthEstimator(sourceUrl).then((value: any)=>{console.log('[AI Split] depth inference complete');return value;}),
+          bgRemover(sourceUrl).then((value: any)=>{console.log('[AI Split] RMBG inference complete');return value;})
         ]);
         console.log('[AI Split] both inference pipelines resolved');
         const depthRawImage=result?.depth;
