@@ -760,9 +760,9 @@ function Viewport({ layers, selectedId, onSelect, onMove, onMoveEnd, onCameraZoo
             return;
           }
           texture.colorSpace = THREE.SRGBColorSpace;
-          // Mipmaps reduce pixel shimmer/aliasing while the camera moves or zooms.
-          texture.generateMipmaps = true;
-          texture.minFilter = THREE.LinearMipmapLinearFilter;
+          // Keep the uploaded image texture at its source dimensions; no mipmap resampling.
+          texture.generateMipmaps = false;
+          texture.minFilter = THREE.LinearFilter;
           texture.magFilter = THREE.LinearFilter;
           const maxTextureSize=workRendererRef.current?.capabilities.maxTextureSize??0;
           const textureImage=texture.image as HTMLImageElement;
@@ -1358,7 +1358,7 @@ export default function App() {
     const additions:Layer[]=[];
     for(const file of valid){
       const {width,height}=await readSourceDimensions(file);
-      console.log('Uploaded layer size:',width,height);
+      console.log('Layer imported:',width,height);
       const z=layers.length*0.02+additions.length*0.02;
       additions.push({
         id:uid(),name:(()=>{const base=file.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim();return /^file[_\s-]*[a-f0-9]{12,}$/i.test(base)?'Image '+(layers.length+additions.length+1):(base||'Image '+(layers.length+additions.length+1));})(),
@@ -1754,7 +1754,7 @@ export default function App() {
     <header className="topbar">
       <div className="brand"><div className="brand-mark">P</div><div><b>PARALLAX</b><small>2.5 CINEMATIC STUDIO</small></div></div>
       <div className="project-title"><input value={projectName} onChange={e=>setProjectName(e.target.value)} aria-label="Project name"/><span className="saved-dot"/><small>SESSION</small></div>
-      <div className="top-actions"><button className="icon-btn" title="Open PARALLAX project" onClick={()=>projectFileRef.current?.click()}><FolderOpen size={17}/></button><button className="icon-btn" title="Open content library" aria-label="Open content library" onClick={()=>setLibraryOpen(true)}><Layers3 size={17}/></button><button className="icon-btn" title="Save project JSON" onClick={saveProject}><Download size={17}/></button><button className="icon-btn mobile-hidden" title="Undo" aria-label="Undo" disabled={undoStack.current.length===0} onClick={undo}><Undo2 size={17}/></button><button className="icon-btn mobile-hidden" title="Redo" aria-label="Redo" disabled={redoStack.current.length===0} onClick={redo}><Redo2 size={17}/></button><label className="format-control export-resolution-control"><span>EXPORT</span><select className="format-select" value={exportResolution} onChange={e=>setExportResolution(e.target.value as '1080p'|'2K'|'4K')} aria-label="Export resolution"><option value="1080p">1080p</option><option value="2K">2K</option><option value="4K">4K</option></select></label><button className="export-btn image-render-btn" onClick={renderHighQualityImage} disabled={renderingImage} title={`Render PNG at ${exportResolution}`}><ImageIcon size={15}/>{renderingImage?'Rendering…':'Render Image'}</button><button className="export-btn" onClick={exportVideo} disabled={exporting||renderingImage} title={`Export MP4 at ${exportResolution}`}><Film size={15}/>{exporting?'Exporting…':'Export Video'}</button></div>
+      <div className="top-actions"><button className="icon-btn" title="Open PARALLAX project" onClick={()=>projectFileRef.current?.click()}><FolderOpen size={17}/></button><button className="icon-btn" title="Open content library" aria-label="Open content library" onClick={()=>setLibraryOpen(true)}><Layers3 size={17}/></button><button className="icon-btn" title="Save project JSON" onClick={saveProject}><Download size={17}/></button><button className="icon-btn mobile-hidden" title="Undo" aria-label="Undo" disabled={undoStack.current.length===0} onClick={undo}><Undo2 size={17}/></button><button className="icon-btn mobile-hidden" title="Redo" aria-label="Redo" disabled={redoStack.current.length===0} onClick={redo}><Redo2 size={17}/></button><label className="format-control export-resolution-control"><span>EXPORT QUALITY</span><select className="format-select" value={exportResolution} onChange={e=>setExportResolution(e.target.value as '1080p'|'2K'|'4K')} aria-label="Export Quality"><option value="1080p">1080p</option><option value="2K">2K</option><option value="4K">4K</option></select></label><button className="export-btn image-render-btn" onClick={renderHighQualityImage} disabled={renderingImage} title={`Render PNG at ${exportResolution}`}><ImageIcon size={15}/>{renderingImage?'Rendering…':'Render Image'}</button><button className="export-btn" onClick={exportVideo} disabled={exporting||renderingImage} title={`Export MP4 at ${exportResolution}`}><Film size={15}/>{exporting?'Exporting…':'Export Video'}</button></div>
     </header>
     {exporting && <div role="status" aria-live="polite" style={{position:'fixed',zIndex:10000,top:72,left:'50%',transform:'translateX(-50%)',maxWidth:'calc(100vw - 24px)',padding:'10px 16px',borderRadius:12,background:'#171923',border:'1px solid #514b72',color:'#f4f0ff',fontSize:13,boxShadow:'0 8px 28px rgba(0,0,0,.35)',whiteSpace:'nowrap'}}>{exportProgress}</div>}
     <div className="workspace">
